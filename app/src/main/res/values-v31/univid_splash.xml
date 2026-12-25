@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.Univid" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#18191B</item>
+        <item name="android:windowSplashScreenBackground">#18191B</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@android:color/transparent</item>
+    </style>
+</resources>

@@ -1,0 +1,5 @@
+<resources>
+    <style name="Theme.Univid" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#18191B</item>
+    </style>
+</resources>

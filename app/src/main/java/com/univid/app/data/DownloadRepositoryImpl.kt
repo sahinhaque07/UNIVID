@@ -48,7 +48,7 @@ class DownloadRepositoryImpl(private val context: Context, private val dao: Down
         )
     }
 
-    override suspend fun download(request: DownloadRequest, onProgress: (Float) -> Unit) = withContext(Dispatchers.IO) {
+    override suspend fun download(request: DownloadRequest, onProgress: (Float) -> Unit): Unit = withContext(Dispatchers.IO) {
         ready.await()
         val id = UUID.randomUUID().toString()
         val temp = File(context.getExternalFilesDir(null) ?: context.filesDir, "tmp/$id").apply { mkdirs() }
