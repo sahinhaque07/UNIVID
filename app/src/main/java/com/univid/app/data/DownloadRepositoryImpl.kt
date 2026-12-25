@@ -9,51 +9,94 @@ import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.map
+import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
 import java.io.File
 import java.util.UUID
 
 class DownloadRepositoryImpl(private val context: Context, private val dao: DownloadDao) : DownloadRepository {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var currentId: String? = null
+    @Volatile private var cancelled = false
+
+    private class Details(val media: MediaInfo, val json: String)
+    private val cache = ConcurrentHashMap<String, Deferred<Details>>()
 
     private val ready = scope.async {
         YoutubeDL.getInstance().init(context)
         FFmpeg.getInstance().init(context)
-        runCatching { YoutubeDL.getInstance().updateYoutubeDL(context, YoutubeDL.UpdateChannel.STABLE) }
+        // First launch waits for the update; later ones update in the background, once a day
+        val prefs = context.getSharedPreferences("engine", Context.MODE_PRIVATE)
+        val last = prefs.getLong("updated", 0L)
+        val update = {
+            runCatching {
+                YoutubeDL.getInstance().updateYoutubeDL(context, YoutubeDL.UpdateChannel.STABLE)
+                prefs.edit().putLong("updated", System.currentTimeMillis()).apply()
+            }
+        }
+        if (last == 0L) update()
+        else if (System.currentTimeMillis() - last > 86_400_000L) scope.launch { update() }
         Unit
     }
 
     override val history = dao.observeAll().map { list -> list.map { DownloadItem(it.title, it.path) } }
 
-    override suspend fun fetchInfo(url: String): MediaInfo = withContext(Dispatchers.IO) {
+    override suspend fun fetchInfo(url: String): MediaInfo {
+        val task = cache.computeIfAbsent(url) { scope.async { extract(url) } }
+        return try {
+            task.await().media
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            cache.remove(url)
+            throw e
+        }
+    }
+
+    private suspend fun extract(url: String): Details {
         ready.await()
-        val info = YoutubeDL.getInstance().getInfo(url)
-        val formats = info.formats.orEmpty()
-        fun size(exact: Long, approx: Long) = if (exact > 0) exact else approx
-        val audio = formats.filter { it.vcodec == "none" }
-            .maxOfOrNull { size(it.fileSize, it.fileSizeApproximate) } ?: 0L
-        val qualities = formats.filter { it.height > 0 && it.vcodec != "none" }
-            .groupBy { it.height }
-            .map { (height, list) ->
-                val video = list.maxOf { size(it.fileSize, it.fileSizeApproximate) }
+        val command = YoutubeDLRequest(url).apply {
+            addOption("--dump-single-json")
+            addOption("--no-playlist")
+            addOption("--no-warnings")
+        }
+        val json = YoutubeDL.getInstance().execute(command).out
+        val info = JSONObject(json)
+        fun text(o: JSONObject, key: String) = if (o.isNull(key)) "" else o.optString(key)
+        fun size(o: JSONObject) = o.optLong("filesize").takeIf { it > 0 } ?: o.optLong("filesize_approx")
+
+        val list = info.optJSONArray("formats")
+        val formats = (0 until (list?.length() ?: 0)).map { list!!.getJSONObject(it) }
+        val audio = formats.filter { text(it, "vcodec") == "none" }.maxOfOrNull { size(it) } ?: 0L
+        val qualities = formats.filter { it.optInt("height") > 0 && text(it, "vcodec") != "none" }
+            .groupBy { it.optInt("height") }
+            .map { (height, same) ->
+                val video = same.maxOf { size(it) }
                 Quality(height, if (video > 0) video + audio else 0L)
             }
             .sortedByDescending { it.height }
-        val length = "%d:%02d".format(info.duration / 60, info.duration % 60)
-        MediaInfo(
-            info.title ?: "Untitled",
-            "${info.extractorKey ?: ""} - ${info.uploader ?: ""}\n$length",
-            info.thumbnail,
+        val seconds = info.optDouble("duration", 0.0).toInt()
+        val length = "%d:%02d".format(seconds / 60, seconds % 60)
+        val media = MediaInfo(
+            text(info, "title").ifEmpty { "Untitled" },
+            "${text(info, "extractor_key")} - ${text(info, "uploader")}\n$length",
+            text(info, "thumbnail").ifEmpty { null },
             qualities
         )
+        return Details(media, json)
     }
 
     override suspend fun download(request: DownloadRequest, onProgress: (Float) -> Unit): Unit = withContext(Dispatchers.IO) {
         ready.await()
         val id = UUID.randomUUID().toString()
         val temp = File(context.getExternalFilesDir(null) ?: context.filesDir, "tmp/$id").apply { mkdirs() }
-        val command = YoutubeDLRequest(request.url).apply {
+        val saved = cache[request.url]?.takeIf { it.isCompleted }?.let { runCatching { it.await() }.getOrNull() }
+        val infoFile = File(context.cacheDir, "$id.info.json")
+        saved?.let { infoFile.writeText(it.json) }
+        fun build(reuse: Boolean) = (if (reuse) YoutubeDLRequest(emptyList<String>()) else YoutubeDLRequest(request.url)).apply {
+            if (reuse) addOption("--load-info-json", infoFile.absolutePath)
             addOption("--no-mtime")
+            addOption("--concurrent-fragments", "4")
             addOption("--no-playlist")
             addOption("-o", "${temp.absolutePath}/%(title).100B [%(id)s].%(ext)s")
             if (request.audioOnly) {
@@ -67,12 +110,21 @@ class DownloadRepositoryImpl(private val context: Context, private val dao: Down
             }
             if (request.start.isNotBlank() || request.end.isNotBlank()) {
                 addOption("--download-sections", "*${request.start.ifBlank { "0" }}-${request.end.ifBlank { "inf" }}")
-                addOption("--force-keyframes-at-cuts")
             }
         }
         try {
             currentId = id
-            YoutubeDL.getInstance().execute(command, id) { progress, _, _ -> onProgress(progress) }
+            cancelled = false
+            fun run(reuse: Boolean) =
+                YoutubeDL.getInstance().execute(build(reuse), id) { progress, _, _ -> onProgress(progress) }
+            try {
+                run(saved != null)
+            } catch (e: Exception) {
+                if (saved == null || cancelled) throw e
+                // Saved links can expire, so read the page again
+                cache.remove(request.url)
+                run(false)
+            }
             val target = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "UNIVID")
             target.mkdirs()
             temp.listFiles()?.forEach { file ->
@@ -85,10 +137,12 @@ class DownloadRepositoryImpl(private val context: Context, private val dao: Down
         } finally {
             currentId = null
             temp.deleteRecursively()
+            infoFile.delete()
         }
     }
 
     override fun cancel() {
+        cancelled = true
         currentId?.let { YoutubeDL.getInstance().destroyProcessById(it) }
     }
 }

@@ -14,6 +14,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -37,9 +39,9 @@ fun SplashScreen() {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Image(painterResource(R.drawable.univid_logo), "UNIVID", Modifier.size(89.dp))
-        Spacer(Modifier.height(26.dp))
-        Text("UNIVID", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Medium)
+        Image(painterResource(R.drawable.univid_logo), "UNIVID", Modifier.size(84.dp))
+        Spacer(Modifier.height(24.dp))
+        Text("UNIVID", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -94,12 +96,12 @@ fun HomeScreen(state: UiState, vm: HomeViewModel) {
             Icon(painterResource(R.drawable.ic_arrow), null, Modifier.size(20.dp), tint = Color.White)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            Tile("VIDEO", R.drawable.ic_video) { vm.setAudio(false); vm.search() }
-            Tile("AUDIO", R.drawable.ic_audio) { vm.setAudio(true); vm.search() }
+            Tile("VIDEO", R.drawable.ic_video, state.mode == Mode.VIDEO) { vm.select(Mode.VIDEO) }
+            Tile("AUDIO", R.drawable.ic_audio, state.mode == Mode.AUDIO) { vm.select(Mode.AUDIO) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            Tile("Playlist to PDF", R.drawable.ic_playlist_pdf) { soon() }
-            Tile("CAPTURE", R.drawable.ic_capture) { soon() }
+            Tile("Playlist to PDF", R.drawable.ic_playlist_pdf, state.mode == Mode.PLAYLIST) { vm.select(Mode.PLAYLIST) }
+            Tile("CAPTURE", R.drawable.ic_capture, state.mode == Mode.CAPTURE) { vm.select(Mode.CAPTURE) }
         }
         Spacer(Modifier.height(8.dp))
     }
@@ -112,16 +114,34 @@ fun HomeScreen(state: UiState, vm: HomeViewModel) {
 }
 
 @Composable
-private fun RowScope.Tile(label: String, icon: Int, onClick: () -> Unit) {
-    Column(
-        Modifier.weight(1f).height(130.dp).glassCard().clickable(onClick = onClick),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Image(painterResource(icon), null, Modifier.size(52.dp))
-        Spacer(Modifier.height(8.dp))
-        Text(label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+private fun RowScope.Tile(label: String, icon: Int, selected: Boolean, onClick: () -> Unit) {
+    Box(Modifier.weight(1f).height(130.dp).glassCard().clickable(onClick = onClick)) {
+        if (selected) SelectionDot(Modifier.align(Alignment.TopStart).padding(start = 18.dp, top = 17.dp))
+        Column(
+            Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Image(painterResource(icon), null, Modifier.size(52.dp))
+            Spacer(Modifier.height(8.dp))
+            Text(label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        }
     }
+}
+
+@Composable
+private fun SelectionDot(modifier: Modifier) {
+    Box(
+        modifier.size(20.dp)
+            .drawBehind {
+                // Soft glow around the dot
+                drawCircle(
+                    Brush.radialGradient(listOf(Color(0x807C4DFF), Color.Transparent), radius = size.width),
+                    radius = size.width
+                )
+            }
+            .background(Brush.linearGradient(listOf(Color(0xFF7B5CFA), Color(0xFF8B45F5))), CircleShape)
+    )
 }
 
 private fun label(height: Int) = when {

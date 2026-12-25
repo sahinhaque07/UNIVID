@@ -1,6 +1,7 @@
 package com.univid.app.ui
 
 import android.widget.Toast
+import androidx.compose.animation.*
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -34,15 +35,31 @@ fun UnividApp(sharedUrl: String?, vm: HomeViewModel = koinViewModel()) {
         SplashScreen()
         return
     }
-    BackHandler(state.info != null || downloadsTab) {
+    BackHandler(state.open || downloadsTab) {
         if (downloadsTab) downloadsTab = false else vm.back()
     }
     Column(Modifier.fillMaxSize().background(Background).statusBarsPadding()) {
-        Box(Modifier.weight(1f)) {
-            val info = state.info
+        val page = when {
+            downloadsTab -> 3
+            !state.open -> 0
+            state.info == null -> 1
+            else -> 2
+        }
+        AnimatedContent(
+            targetState = page to state.info,
+            modifier = Modifier.weight(1f),
+            contentKey = { it.first },
+            transitionSpec = {
+                val direction = if (targetState.first > initialState.first) 1 else -1
+                (slideInHorizontally { direction * it / 4 } + fadeIn()) togetherWith
+                        (slideOutHorizontally { -direction * it / 4 } + fadeOut())
+            },
+            label = "page"
+        ) { (target, info) ->
             when {
-                downloadsTab -> DownloadsScreen(state.history)
-                info != null -> DownloadScreen(info, state, vm)
+                target == 3 -> DownloadsScreen(state.history)
+                target == 1 -> LoadingScreen(state.audioOnly, vm::back)
+                target == 2 && info != null -> DownloadScreen(info, state, vm)
                 else -> HomeScreen(state, vm)
             }
         }
@@ -83,5 +100,22 @@ private fun StatusRow(status: DownloadStatus, cancel: () -> Unit) {
         }
         is DownloadStatus.Failed -> Text(status.message, Modifier.padding(16.dp), color = Color(0xFFFF8A80), maxLines = 3)
         else -> Unit
+    }
+}
+
+@Composable
+private fun LoadingScreen(audio: Boolean, back: () -> Unit) {
+    Column(Modifier.fillMaxSize().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = back) {
+                Icon(painterResource(R.drawable.ic_back), "Back", Modifier.size(24.dp), tint = Color.White)
+            }
+            Text(if (audio) "Download Audio" else "Download Video", color = Color.White, fontSize = 24.sp)
+        }
+        Spacer(Modifier.weight(1f))
+        CircularProgressIndicator(color = Purple)
+        Spacer(Modifier.height(16.dp))
+        Text("Getting details...", color = Color.White)
+        Spacer(Modifier.weight(1f))
     }
 }
