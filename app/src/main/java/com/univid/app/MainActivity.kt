@@ -14,6 +14,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.mutableStateOf
 import com.univid.app.ui.UnividApp
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 
 class MainActivity : ComponentActivity() {
     private val sharedUrl = mutableStateOf<String?>(null)
@@ -28,7 +31,15 @@ class MainActivity : ComponentActivity() {
             if (Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
             else if (Build.VERSION.SDK_INT <= 29) permission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
         }
-        setContent { MaterialTheme(darkColorScheme()) { UnividApp(sharedUrl.value) } }
+        setContent {
+            val density = LocalDensity.current
+            val scale = 0.95f
+            CompositionLocalProvider(
+                LocalDensity provides Density(density.density * scale, density.fontScale)
+            ) {
+                MaterialTheme(darkColorScheme()) { UnividApp(sharedUrl.value) }
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

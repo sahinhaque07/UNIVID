@@ -37,9 +37,9 @@ fun SplashScreen() {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Image(painterResource(R.drawable.univid_logo), "UNIVID", Modifier.size(80.dp))
-        Spacer(Modifier.height(23.dp))
-        Text("UNIVID", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Medium)
+        Image(painterResource(R.drawable.univid_logo), "UNIVID", Modifier.size(89.dp))
+        Spacer(Modifier.height(26.dp))
+        Text("UNIVID", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Medium)
     }
 }
 
