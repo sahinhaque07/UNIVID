@@ -37,7 +37,8 @@ class DownloadService : Service() {
         }
         val request = DownloadRequest(
             url, intent.getBooleanExtra("audio", false), intent.getIntExtra("height", 0),
-            intent.getStringExtra("start").orEmpty(), intent.getStringExtra("end").orEmpty()
+            intent.getStringExtra("start").orEmpty(), intent.getStringExtra("end").orEmpty(),
+            intent.getStringExtra("format") ?: "mp3"
         )
         pending++
         scope.launch {
@@ -85,6 +86,7 @@ class DownloadService : Service() {
             context,
             Intent(context, DownloadService::class.java).putExtra("url", r.url).putExtra("audio", r.audioOnly)
                 .putExtra("height", r.height).putExtra("start", r.start).putExtra("end", r.end)
+                .putExtra("format", r.audioFormat)
         )
     }
 }

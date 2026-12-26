@@ -11,6 +11,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
@@ -71,18 +74,50 @@ fun UnividApp(sharedUrl: String?, vm: HomeViewModel = koinViewModel()) {
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Tab("HOME", R.drawable.ic_home, !downloadsTab) { downloadsTab = false }
-            Tab("DOWNLOADS", R.drawable.ic_download, downloadsTab) { downloadsTab = true }
+            Tab("HOME", R.drawable.ic_home, page == 0) {
+                downloadsTab = false
+                if (state.open) vm.back()
+            }
+            Tab("DOWNLOADS", R.drawable.ic_download, page == 3) { downloadsTab = true }
         }
     }
 }
 
 @Composable
 private fun Tab(label: String, icon: Int, selected: Boolean, onClick: () -> Unit) {
-    Column(Modifier.clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(72.dp, 2.dp).background(if (selected) Color.White else Color.Transparent))
-        Spacer(Modifier.height(12.dp))
+    Column(
+        Modifier.size(110.dp, 80.dp)
+            .drawBehind {
+                if (selected) {
+                    // A faint, angled cone of light under the line (UNIVID 2)
+                    val middle = size.width / 2
+                    val bottom = size.height * 0.75f
+                    val light = Brush.verticalGradient(
+                        listOf(Color(0x0AFFFFFF), Color.Transparent), startY = 0f, endY = bottom
+                    )
+                    // Three close layers: straight angled sides with slightly soft edges
+                    repeat(3) { layer ->
+                        val top = (30 + layer * 2).dp.toPx()
+                        val wide = (40 + layer * 3).dp.toPx()
+                        val cone = Path().apply {
+                            moveTo(middle - top, 0f)
+                            lineTo(middle + top, 0f)
+                            lineTo(middle + wide, bottom)
+                            lineTo(middle - wide, bottom)
+                            close()
+                        }
+                        drawPath(cone, light)
+                    }
+                }
+            }
+            // No ripple, so no dark box flashes on tap
+            .clickable(interactionSource = null, indication = null, onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(Modifier.size(73.dp, 2.dp).background(if (selected) Color.White else Color.Transparent))
+        Spacer(Modifier.height(16.dp))
         Icon(painterResource(icon), null, Modifier.size(28.dp), tint = Color.White)
+        Spacer(Modifier.height(4.dp))
         Text(label, color = Color.White, fontSize = 14.sp)
     }
 }

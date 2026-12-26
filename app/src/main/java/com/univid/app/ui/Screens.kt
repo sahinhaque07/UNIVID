@@ -14,9 +14,17 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Path
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -115,7 +123,8 @@ fun HomeScreen(state: UiState, vm: HomeViewModel) {
 
 @Composable
 private fun RowScope.Tile(label: String, icon: Int, selected: Boolean, onClick: () -> Unit) {
-    Box(Modifier.weight(1f).height(130.dp).glassCard().clickable(onClick = onClick)) {
+    val border = if (selected) Modifier.border(1.5.dp, SelectionBrush, RoundedCornerShape(15.dp)) else Modifier
+    Box(Modifier.weight(1f).height(130.dp).glassCard().then(border).clickable(onClick = onClick)) {
         if (selected) SelectionDot(Modifier.align(Alignment.TopStart).padding(start = 18.dp, top = 17.dp))
         Column(
             Modifier.fillMaxSize(),
@@ -140,7 +149,85 @@ private fun SelectionDot(modifier: Modifier) {
                     radius = size.width
                 )
             }
-            .background(Brush.linearGradient(listOf(Color(0xFF7B5CFA), Color(0xFF8B45F5))), CircleShape)
+            .background(SelectionBrush, CircleShape)
+    )
+}
+
+private val SelectionBrush = Brush.linearGradient(listOf(Color(0xFF7C4DFF), Color(0xFFC44DF5)))
+
+private class Choice(val id: String, val text: String)
+
+private fun megabytes(bytes: Long) = if (bytes > 0) " - %.1f MB".format(bytes / 1048576.0) else ""
+
+@Composable
+private fun ChoiceCard(choices: List<Choice>, selected: String, onSelect: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(true) }
+    val shown = if (expanded) choices else choices.filter { it.id == selected }
+    Column(Modifier.fillMaxWidth().glassCard().padding(horizontal = 17.dp, vertical = 4.dp)) {
+        shown.forEachIndexed { index, choice ->
+            val on = choice.id == selected
+            Row(
+                Modifier.fillMaxWidth().height(62.dp)
+                    .clickable { if (on) expanded = !expanded else onSelect(choice.id) },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                    if (on) {
+                        SelectionDot(Modifier)
+                        Tick()
+                    }
+                }
+                Spacer(Modifier.width(9.dp))
+                Text(choice.text, Modifier.weight(1f), color = Color.White, fontSize = 18.sp)
+                if (on) Chevron(expanded)
+            }
+            if (index < shown.lastIndex) HorizontalDivider(color = Color(0xB3FFFFFF))
+        }
+    }
+}
+
+@Composable
+private fun Tick() {
+    Canvas(Modifier.size(11.dp, 8.dp)) {
+        val path = Path().apply {
+            moveTo(0f, size.height * 0.5f)
+            lineTo(size.width * 0.36f, size.height)
+            lineTo(size.width, 0f)
+        }
+        drawPath(path, Color.White, style = Stroke(1.8.dp.toPx(), cap = StrokeCap.Round))
+    }
+}
+
+@Composable
+private fun Chevron(up: Boolean) {
+    Canvas(Modifier.size(15.dp, 9.dp)) {
+        val tip = if (up) 0f else size.height
+        val base = if (up) size.height else 0f
+        val path = Path().apply {
+            moveTo(0f, base)
+            lineTo(size.width / 2, tip)
+            lineTo(size.width, base)
+        }
+        drawPath(path, Color.White, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+    }
+}
+
+@Composable
+private fun TimeBox(name: String, value: String, onChange: (String) -> Unit, modifier: Modifier) {
+    val style = TextStyle(color = Color.White, fontSize = 16.sp)
+    BasicTextField(
+        value = value,
+        onValueChange = { text -> onChange(text.filter { it.isDigit() || it == ':' }) },
+        modifier = modifier.height(46.dp).border(1.dp, Color.White, RoundedCornerShape(10.dp)),
+        singleLine = true,
+        textStyle = style,
+        cursorBrush = SolidColor(Color.White),
+        decorationBox = { field ->
+            Row(Modifier.padding(horizontal = 17.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (value.isEmpty()) "$name - 00:00" else "$name - ", style = style)
+                Box(Modifier.weight(1f)) { field() }
+            }
+        }
     )
 }
 
@@ -156,9 +243,10 @@ private fun label(height: Int) = when {
 fun DownloadScreen(info: MediaInfo, state: UiState, vm: HomeViewModel) {
     val context = LocalContext.current
     var height by remember(info) { mutableIntStateOf(info.qualities.firstOrNull()?.height ?: 0) }
-    var expanded by remember(info) { mutableStateOf(true) }
+    var audioFormat by remember(info) { mutableStateOf("mp3") }
     var start by remember(info) { mutableStateOf("") }
     var end by remember(info) { mutableStateOf("") }
+    var timeFocused by remember(info) { mutableStateOf(false) }
     val thumbnail by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, info.thumbnail) {
         value = withContext(Dispatchers.IO) {
             runCatching {
@@ -182,44 +270,42 @@ fun DownloadScreen(info: MediaInfo, state: UiState, vm: HomeViewModel) {
                     Text(info.details, color = Color.White, fontSize = 14.sp)
                 }
             }
-            Text(if (state.audioOnly) "Audio" else "Select Video Quality", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Medium)
-            Text(if (state.audioOnly) "Format : MP3" else "Format : MP4", color = Color.White, fontSize = 15.sp)
-            if (!state.audioOnly && info.qualities.isNotEmpty()) {
-                Column(Modifier.fillMaxWidth().glassCard().padding(horizontal = 16.dp)) {
-                    val shown = if (expanded) info.qualities else info.qualities.filter { it.height == height }
-                    shown.forEachIndexed { index, q ->
-                        val selected = q.height == height
-                        Row(
-                            Modifier.fillMaxWidth().height(60.dp).clickable {
-                                if (selected) expanded = !expanded else height = q.height
-                            },
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(Modifier.size(20.dp).background(if (selected) Purple else Color.Transparent, CircleShape),
-                                contentAlignment = Alignment.Center) {
-                                if (selected) Text("✓", color = Color.White, fontSize = 12.sp)
-                            }
-                            Spacer(Modifier.width(9.dp))
-                            val size = if (q.bytes > 0) " - %.1f MB".format(q.bytes / 1048576.0) else ""
-                            Text("${q.height}p${label(q.height)}$size", Modifier.weight(1f), color = Color.White, fontSize = 18.sp)
-                            if (selected) Text(if (expanded) "︿" else "﹀", color = Color.White)
-                        }
-                        if (index < shown.lastIndex) HorizontalDivider(color = Color(0x99FFFFFF))
-                    }
-                }
+            Column {
+                Text(if (state.audioOnly) "Select Audio Quality" else "Select Video Quality",
+                    color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Medium)
+                Text(if (state.audioOnly) "Format : MP3 / WAV" else "Format : MP4",
+                    color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Light)
             }
-            Text("Time Range (Optional)", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Medium)
-            Text("Leave empty for full video", color = Color.White, fontSize = 15.sp)
-            Row(Modifier.fillMaxWidth().glassCard().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(start, { v -> start = v.filter { it.isDigit() || it == ':' } },
-                    Modifier.weight(1f), label = { Text("Start 0:00") }, singleLine = true)
-                OutlinedTextField(end, { v -> end = v.filter { it.isDigit() || it == ':' } },
-                    Modifier.weight(1f), label = { Text("End 1:30") }, singleLine = true)
+            if (state.audioOnly) {
+                val choices = listOf(
+                    Choice("mp3", "MP3 - 320 kbps" + megabytes(info.seconds * 40_000L)),
+                    Choice("wav", "WAV - 1411 kbps" + megabytes(info.seconds * 176_400L))
+                )
+                ChoiceCard(choices, audioFormat) { audioFormat = it }
+            } else if (info.qualities.isNotEmpty()) {
+                val choices = info.qualities.map {
+                    Choice("${it.height}", "${it.height}p${label(it.height)}${megabytes(it.bytes)}")
+                }
+                ChoiceCard(choices, "$height") { height = it.toInt() }
+            }
+            Column {
+                Text("Time Range (Optional)", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Medium)
+                Text("Leave empty for full video", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Light)
+            }
+            Row(
+                Modifier.fillMaxWidth()
+                    .onFocusChanged { timeFocused = it.hasFocus }
+                    .alpha(if (timeFocused || start.isNotEmpty() || end.isNotEmpty()) 1f else 0.5f)
+                    .glassCard().padding(horizontal = 17.dp, vertical = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                TimeBox("Start", start, { start = it }, Modifier.weight(1f))
+                TimeBox("End", end, { end = it }, Modifier.weight(1f))
             }
         }
         Box(Modifier.padding(vertical = 12.dp)) {
             PrimaryButton("Download") {
-                DownloadService.start(context, DownloadRequest(state.url.trim(), state.audioOnly, height, start, end))
+                DownloadService.start(context, DownloadRequest(state.url.trim(), state.audioOnly, height, start, end, audioFormat))
             }
         }
     }

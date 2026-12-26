@@ -81,7 +81,8 @@ class DownloadRepositoryImpl(private val context: Context, private val dao: Down
             text(info, "title").ifEmpty { "Untitled" },
             "${text(info, "extractor_key")} - ${text(info, "uploader")}\n$length",
             text(info, "thumbnail").ifEmpty { null },
-            qualities
+            qualities,
+            seconds
         )
         return Details(media, json)
     }
@@ -101,7 +102,8 @@ class DownloadRepositoryImpl(private val context: Context, private val dao: Down
             addOption("-o", "${temp.absolutePath}/%(title).100B [%(id)s].%(ext)s")
             if (request.audioOnly) {
                 addOption("-x")
-                addOption("--audio-format", "mp3")
+                addOption("--audio-format", request.audioFormat)
+                if (request.audioFormat == "mp3") addOption("--audio-quality", "320K")
             } else {
                 val limit = if (request.height > 0) "[height<=${request.height}]" else ""
                 addOption("-f", "bv*$limit+ba/b$limit/b")
