@@ -24,7 +24,10 @@ data class UiState(
     val audioOnly get() = mode == Mode.AUDIO
 }
 
-class HomeViewModel(private val repository: DownloadRepository, tracker: DownloadTracker) : ViewModel() {
+class HomeViewModel(
+    private val repository: DownloadRepository,
+    private val tracker: DownloadTracker
+) : ViewModel() {
     private val form = MutableStateFlow(UiState())
     val state = combine(form, tracker.status, repository.history) { f, d, h -> f.copy(download = d, history = h) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UiState())
@@ -48,12 +51,29 @@ class HomeViewModel(private val repository: DownloadRepository, tracker: Downloa
             }
         }
     }
+    // The close button in the link box: back to a fresh home page
+    fun reset() {
+        prefetch?.cancel()
+        searching?.cancel()
+        form.value = UiState()
+    }
+
     fun select(mode: Mode) = form.update { it.copy(mode = mode, error = null) }
     fun back() {
         searching?.cancel()
         form.update { it.copy(open = false, info = null, loading = false) }
     }
-    fun cancel() = repository.cancel()
+    fun pause() = repository.pause()
+
+    fun cancel() {
+        val status = tracker.status.value
+        if (status is DownloadStatus.Paused) {
+            repository.discard(status.request)
+            tracker.status.value = DownloadStatus.Idle
+        } else {
+            repository.cancel()
+        }
+    }
 
     fun search() {
         val url = form.value.url.trim()

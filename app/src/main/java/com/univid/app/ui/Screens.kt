@@ -3,9 +3,15 @@ package com.univid.app.ui
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.widget.Toast
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.PagerSnapDistance
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -14,17 +20,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Path
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -38,6 +40,25 @@ import com.univid.app.domain.*
 import com.univid.app.download.DownloadService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.delay
+import androidx.compose.ui.geometry.Offset
 import java.net.URL
 
 @Composable
@@ -79,18 +100,7 @@ fun HomeScreen(state: UiState, vm: HomeViewModel) {
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         TopBar("UNIVID", R.drawable.ic_menu, { soon() })
-        TextField(
-            value = state.url,
-            onValueChange = vm::onUrl,
-            modifier = Modifier.fillMaxWidth().height(77.dp).glassCard(),
-            singleLine = true,
-            placeholder = { Text("Paste audio or video link here...") },
-            leadingIcon = { Icon(painterResource(R.drawable.ic_search), null, Modifier.size(20.dp)) },
-            colors = TextFieldDefaults.colors(
-                focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
-                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent
-            )
-        )
+        LinkField(state.url, vm::onUrl, vm::reset)
         PrimaryButton(if (state.loading) "Searching..." else "Search", vm::search)
         state.error?.let { Text(it, color = Color(0xFFFF8A80), maxLines = 4) }
         Row(
@@ -153,6 +163,9 @@ private fun SelectionDot(modifier: Modifier) {
     )
 }
 
+// Middle of the dot gradient
+private val DotColor = Color(0xFFA04DFA)
+
 private val SelectionBrush = Brush.linearGradient(listOf(Color(0xFF7C4DFF), Color(0xFFC44DF5)))
 
 private class Choice(val id: String, val text: String)
@@ -212,23 +225,75 @@ private fun Chevron(up: Boolean) {
     }
 }
 
+private fun toSeconds(time: String) = time.split(":").fold(0) { total, part -> total * 60 + (part.toIntOrNull() ?: 0) }
+
+private fun clock(total: Int) =
+    if (total >= 3600) "%d:%02d:%02d".format(total / 3600, total / 60 % 60, total % 60)
+    else "%02d:%02d".format(total / 60, total % 60)
+
 @Composable
-private fun TimeBox(name: String, value: String, onChange: (String) -> Unit, modifier: Modifier) {
-    val style = TextStyle(color = Color.White, fontSize = 16.sp)
-    BasicTextField(
-        value = value,
-        onValueChange = { text -> onChange(text.filter { it.isDigit() || it == ':' }) },
-        modifier = modifier.height(46.dp).border(1.dp, Color.White, RoundedCornerShape(10.dp)),
-        singleLine = true,
-        textStyle = style,
-        cursorBrush = SolidColor(Color.White),
-        decorationBox = { field ->
-            Row(Modifier.padding(horizontal = 17.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (value.isEmpty()) "$name - 00:00" else "$name - ", style = style)
-                Box(Modifier.weight(1f)) { field() }
-            }
+private fun TimeWheels(
+    name: String, initial: Int, length: Int,
+    enabled: Boolean, modifier: Modifier, onChange: (Int) -> Unit
+) {
+    // The wheels stop at 0 and at the video's length (0 means unknown)
+    val max = if (length > 0) length else 86_399
+    val lastHour = max / 3600
+    val hours = rememberPagerState(initialPage = initial / 3600) { lastHour + 1 }
+    val minutes = rememberPagerState(initialPage = initial / 60 % 60) {
+        if (hours.currentPage >= lastHour) max / 60 % 60 + 1 else 60
+    }
+    val seconds = rememberPagerState(initialPage = initial % 60) {
+        if (hours.currentPage >= lastHour && minutes.currentPage >= max / 60 % 60) max % 60 + 1 else 60
+    }
+
+    val total = (hours.currentPage * 3600 + minutes.currentPage * 60 + seconds.currentPage).coerceAtMost(max)
+    LaunchedEffect(total) { onChange(total) }
+
+    Row(
+        modifier.height(46.dp).border(1.dp, Color.White, RoundedCornerShape(10.dp)),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("$name - ", color = Color.White, fontSize = 16.sp)
+        if (lastHour > 0) {
+            Wheel(hours, enabled)
+            Text(":", color = Color.White, fontSize = 16.sp)
         }
-    )
+        Wheel(minutes, enabled)
+        Text(":", color = Color.White, fontSize = 16.sp)
+        Wheel(seconds, enabled)
+    }
+}
+
+// One number is visible at a time: swipe up or down on it to change it
+@Composable
+private fun Wheel(state: PagerState, enabled: Boolean) {
+    VerticalPager(
+        state = state,
+        userScrollEnabled = enabled,
+        modifier = Modifier.width(24.dp).height(44.dp),
+        flingBehavior = PagerDefaults.flingBehavior(state, pagerSnapDistance = PagerSnapDistance.atMost(30))
+    ) { page ->
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("%02d".format(page), color = Color.White, fontSize = 16.sp)
+        }
+    }
+}
+
+// The 36 x 20 switch: purple thumb when on (UNIVID 3), grey thumb when off (UNIVID 4)
+@Composable
+private fun RangeToggle(on: Boolean, onChange: (Boolean) -> Unit) {
+    val x by animateDpAsState(if (on) 19.dp else 3.dp, label = "thumb")
+    val thumb = if (on) SelectionBrush else Brush.linearGradient(listOf(Color(0xFF9D9DA3), Color(0xFF9D9DA3)))
+    Box(
+        Modifier.size(36.dp, 20.dp)
+            .background(if (on) Color(0x1FFFFFFF) else Color(0x0DFFFFFF), CircleShape)
+            .border(1.dp, if (on) Color(0x40B9A6FF) else Color(0x80FFFFFF), CircleShape)
+            .clickable(interactionSource = null, indication = null) { onChange(!on) }
+    ) {
+        Box(Modifier.offset(x = x, y = 3.dp).size(14.dp).background(thumb, CircleShape))
+    }
 }
 
 private fun label(height: Int) = when {
@@ -240,13 +305,94 @@ private fun label(height: Int) = when {
 }
 
 @Composable
+private fun LinkField(url: String, onChange: (String) -> Unit, onClear: () -> Unit) {
+    val focus = LocalFocusManager.current
+    // The state-based text box scrolls by itself when the cursor handle is dragged to an edge
+    val field = rememberTextFieldState(url)
+    val scroll = rememberScrollState()
+    var focused by remember { mutableStateOf(false) }
+    val currentUrl by rememberUpdatedState(url)
+    val send by rememberUpdatedState(onChange)
+    val style = TextStyle(color = Color.White, fontSize = 16.sp)
+
+    // Typing or pasting updates the link
+    LaunchedEffect(field) {
+        snapshotFlow { field.text.toString() }.collect { if (it != currentUrl) send(it) }
+    }
+    // A link set from outside (shared to the app, or cleared) updates the box
+    LaunchedEffect(url) {
+        if ((!focused || url.isEmpty()) && url != field.text.toString()) {
+            field.edit {
+                replace(0, length, url)
+                selection = TextRange(0)
+            }
+        }
+    }
+    // After editing, show the link from its beginning
+    LaunchedEffect(focused) {
+        if (!focused) {
+            field.edit { selection = TextRange(0) }
+            scroll.scrollTo(0)
+        }
+    }
+
+    Row(
+        Modifier.fillMaxWidth().height(77.dp).glassCard().padding(start = 24.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (url.isEmpty()) {
+            Icon(painterResource(R.drawable.ic_search), null, Modifier.size(20.dp), tint = Color.White)
+            Spacer(Modifier.width(15.dp))
+        }
+        // While not typing, the end of the link fades out
+        val fade = if (!focused && url.isNotEmpty()) Modifier.fadeEnd() else Modifier
+        Box(Modifier.weight(1f).then(fade), contentAlignment = Alignment.CenterStart) {
+            // Cursor, drag handle and highlight use the color of the Video dot
+            val selectionColors = TextSelectionColors(handleColor = DotColor, backgroundColor = DotColor.copy(alpha = 0.4f))
+            CompositionLocalProvider(LocalTextSelectionColors provides selectionColors) {
+                BasicTextField(
+                    state = field,
+                    modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
+                    textStyle = style,
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    scrollState = scroll,
+                    cursorBrush = SolidColor(DotColor),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    onKeyboardAction = { focus.clearFocus() }
+                )
+            }
+            if (url.isEmpty()) Text("Paste audio or video link here...", color = Color(0xB3FFFFFF), fontSize = 16.sp)
+        }
+        if (url.isNotEmpty()) IconButton(onClick = {
+            focus.clearFocus()
+            onClear()
+        }) {
+            Canvas(Modifier.size(14.dp)) {
+                val line = 1.8.dp.toPx()
+                drawLine(Color.White, Offset.Zero, Offset(size.width, size.height), line, StrokeCap.Round)
+                drawLine(Color.White, Offset(size.width, 0f), Offset(0f, size.height), line, StrokeCap.Round)
+            }
+        }
+    }
+}
+
+private fun Modifier.fadeEnd() = graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+    .drawWithContent {
+        drawContent()
+        drawRect(
+            Brush.horizontalGradient(0.75f to Color.Black, 1f to Color.Transparent),
+            blendMode = BlendMode.DstIn
+        )
+    }
+
+@Composable
 fun DownloadScreen(info: MediaInfo, state: UiState, vm: HomeViewModel) {
     val context = LocalContext.current
     var height by remember(info) { mutableIntStateOf(info.qualities.firstOrNull()?.height ?: 0) }
     var audioFormat by remember(info) { mutableStateOf("mp3") }
     var start by remember(info) { mutableStateOf("") }
     var end by remember(info) { mutableStateOf("") }
-    var timeFocused by remember(info) { mutableStateOf(false) }
+    var useRange by remember(info) { mutableStateOf(false) }
     val thumbnail by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, info.thumbnail) {
         value = withContext(Dispatchers.IO) {
             runCatching {
@@ -260,17 +406,39 @@ fun DownloadScreen(info: MediaInfo, state: UiState, vm: HomeViewModel) {
             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, state.url)
             context.startActivity(Intent.createChooser(send, "Share link"))
         }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(Modifier.fillMaxWidth().glassCard().padding(18.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                Box(Modifier.size(96.dp, 89.dp).clip(RoundedCornerShape(10.dp)).background(BarColor)) {
-                    thumbnail?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        val download = state.download
+        val running = download as? DownloadStatus.Running ?: (download as? DownloadStatus.Paused)?.last
+        val paused = download is DownloadStatus.Paused
+        val scroll = rememberScrollState()
+        // Bring the status card into view when a download starts
+        LaunchedEffect(running != null) {
+            if (running != null) {
+                delay(150)
+                scroll.animateScrollTo(scroll.maxValue)
+            }
+        }
+        Column(Modifier.weight(1f).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // 15 + 12 spacing + 18 inside the top bar = 45 below the title
+            Spacer(Modifier.height(15.dp))
+            // Wide thumbnails follow UNIVID 4, square ones follow UNIVID 3
+            val ratio = thumbnail?.let { it.width.toFloat() / it.height } ?: (16f / 9f)
+            val wide = ratio > 1.2f
+            val imageWidth = if (wide) 160.dp else (96.dp * ratio).coerceAtMost(96.dp)
+            val imageHeight = if (wide) 160.dp / ratio else 96.dp
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 128.dp).glassCard()
+                    .padding(horizontal = if (wide) 16.dp else 19.dp, vertical = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (wide) 14.dp else 20.dp)
+            ) {
+                Box(Modifier.size(imageWidth, imageHeight).clip(RoundedCornerShape(10.dp)).background(BarColor)) {
+                    thumbnail?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
                 }
                 Column {
                     Text(info.title, color = Color.White, fontSize = 17.sp, maxLines = 3)
                     Text(info.details, color = Color.White, fontSize = 14.sp)
                 }
             }
-            Column {
+            Column(Modifier.padding(top = 18.dp)) {
                 Text(if (state.audioOnly) "Select Audio Quality" else "Select Video Quality",
                     color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Medium)
                 Text(if (state.audioOnly) "Format : MP3 / WAV" else "Format : MP4",
@@ -288,26 +456,114 @@ fun DownloadScreen(info: MediaInfo, state: UiState, vm: HomeViewModel) {
                 }
                 ChoiceCard(choices, "$height") { height = it.toInt() }
             }
-            Column {
-                Text("Time Range (Optional)", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Medium)
-                Text("Leave empty for full video", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Light)
+            Row(Modifier.fillMaxWidth().padding(top = 18.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text("Time Range (Optional)", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Medium)
+                    Text("Leave empty for full video", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Light)
+                }
+                RangeToggle(useRange) { useRange = it }
             }
             Row(
                 Modifier.fillMaxWidth()
-                    .onFocusChanged { timeFocused = it.hasFocus }
-                    .alpha(if (timeFocused || start.isNotEmpty() || end.isNotEmpty()) 1f else 0.5f)
+                    .alpha(if (useRange) 1f else 0.5f)
                     .glassCard().padding(horizontal = 17.dp, vertical = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                TimeBox("Start", start, { start = it }, Modifier.weight(1f))
-                TimeBox("End", end, { end = it }, Modifier.weight(1f))
+                key(info) {
+                    TimeWheels("Start", 0, info.seconds, useRange, Modifier.weight(1f)) {
+                        start = if (it == 0) "" else clock(it)
+                    }
+                    TimeWheels("End", info.seconds, info.seconds, useRange, Modifier.weight(1f)) {
+                        // The untouched end means "up to the end of the video"
+                        end = if (it == info.seconds) "" else clock(it)
+                    }
+                }
             }
+            if (running != null) DownloadCard(
+                running, paused,
+                onPauseResume = {
+                    if (download is DownloadStatus.Paused) DownloadService.start(context, download.request)
+                    else vm.pause()
+                },
+                onCancel = vm::cancel
+            )
         }
         Box(Modifier.padding(vertical = 12.dp)) {
-            PrimaryButton("Download") {
-                DownloadService.start(context, DownloadRequest(state.url.trim(), state.audioOnly, height, start, end, audioFormat))
+            if (running != null) BusyButton(if (paused) "Paused" else "Downloading")
+            else PrimaryButton("Download") {
+                val to = if (end.isEmpty()) info.seconds else toSeconds(end)
+                val limited = end.isNotEmpty() || (start.isNotEmpty() && info.seconds > 0)
+                if (useRange && limited && to <= toSeconds(start)) {
+                    Toast.makeText(context, "End time must be after start time", Toast.LENGTH_SHORT).show()
+                } else {
+                    DownloadService.start(context, DownloadRequest(state.url.trim(), state.audioOnly, height,
+                        if (useRange) start else "", if (useRange) end else "", audioFormat))
+                }
             }
         }
+    }
+}
+
+// The status card from UNIVID 5
+@Composable
+private fun DownloadCard(status: DownloadStatus.Running, paused: Boolean, onPauseResume: () -> Unit, onCancel: () -> Unit) {
+    val percent = (status.progress * 100).toInt()
+    val title = when {
+        paused -> "Paused"
+        percent >= 100 -> "Processing..."
+        else -> "Downloading..."
+    }
+    Column(Modifier.padding(top = 13.dp).fillMaxWidth().glassCard().padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("$title  $percent%", Modifier.weight(1f), color = Color.White, fontSize = 18.sp)
+            Canvas(Modifier.size(20.dp).clickable(interactionSource = null, indication = null, onClick = onCancel)) {
+                val line = 1.8.dp.toPx()
+                val a = size.width * 0.33f
+                val b = size.width * 0.67f
+                drawCircle(Color.White, radius = size.width / 2 - line / 2, style = Stroke(line))
+                drawLine(Color.White, Offset(a, a), Offset(b, b), line, StrokeCap.Round)
+                drawLine(Color.White, Offset(b, a), Offset(a, b), line, StrokeCap.Round)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row {
+            Text(status.size, Modifier.weight(1f), color = Color.White, fontSize = 15.sp)
+            if (!paused) Text(status.eta, color = Color.White, fontSize = 14.sp)
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f).height(15.dp).clip(CircleShape).background(Color(0x40623CEA))) {
+                Box(
+                    Modifier.fillMaxWidth(status.progress.coerceIn(0f, 1f)).fillMaxHeight()
+                        .clip(CircleShape).background(Brush.horizontalGradient(listOf(Color(0xFF7C4DFF), Color(0xFFA855F7))))
+                )
+            }
+            Spacer(Modifier.width(16.dp))
+            // Pause bars, or a play triangle while paused
+            Canvas(Modifier.size(14.dp, 16.dp).clickable(interactionSource = null, indication = null, onClick = onPauseResume)) {
+                if (paused) {
+                    val play = Path().apply {
+                        moveTo(0f, 0f)
+                        lineTo(size.width, size.height / 2)
+                        lineTo(0f, size.height)
+                        close()
+                    }
+                    drawPath(play, Color.White)
+                } else {
+                    val bar = 3.5.dp.toPx()
+                    drawLine(Color.White, Offset(bar, 0f), Offset(bar, size.height), bar)
+                    drawLine(Color.White, Offset(size.width - bar, 0f), Offset(size.width - bar, size.height), bar)
+                }
+            }
+        }
+    }
+}
+
+// The dim button shown while a download is active
+@Composable
+private fun BusyButton(text: String) {
+    Box(Modifier.fillMaxWidth().height(55.dp).glassCard(), contentAlignment = Alignment.Center) {
+        Text(text, color = Color.White, fontSize = 20.sp)
     }
 }
 

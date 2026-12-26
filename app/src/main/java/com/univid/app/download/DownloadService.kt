@@ -43,18 +43,22 @@ class DownloadService : Service() {
         pending++
         scope.launch {
             queue.withLock {
-                tracker.status.value = DownloadStatus.Running(0f)
+                var current = DownloadStatus.Running(0f)
+                tracker.status.value = current
                 tracker.status.value = try {
                     var last = -1
-                    repository.download(request) {
-                        val percent = it.toInt().coerceIn(0, 100)
+                    repository.download(request) { progress, line ->
+                        val percent = progress.toInt().coerceIn(0, 100)
+                        current = read(line, percent, current)
+                        tracker.status.value = current
                         if (percent != last) {
                             last = percent
-                            tracker.status.value = DownloadStatus.Running(percent / 100f)
                             getSystemService(NotificationManager::class.java).notify(1, notification(percent))
                         }
                     }
                     DownloadStatus.Done
+                } catch (e: StoppedException) {
+                    if (e.paused) DownloadStatus.Paused(current, request) else DownloadStatus.Idle
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -67,6 +71,20 @@ class DownloadService : Service() {
             }
         }
         return START_NOT_STICKY
+    }
+
+    // Turns a yt-dlp line such as "45.0% of ~9.80MiB at 1.20MiB/s ETA 00:05" into card text
+    private fun read(line: String, percent: Int, old: DownloadStatus.Running): DownloadStatus.Running {
+        val match = PROGRESS.find(line) ?: return old.copy(progress = percent / 100f)
+        val (number, unit, speed, eta) = match.destructured
+        val total = (number.toDoubleOrNull() ?: 0.0) * when (unit) {
+            "GiB" -> 1024.0
+            "KiB" -> 1.0 / 1024
+            else -> 1.0
+        }
+        var size = "%.1f MB / %.1f MB".format(total * percent / 100, total)
+        if (speed.isNotEmpty()) size += " - " + speed.replace("iB", "B")
+        return DownloadStatus.Running(percent / 100f, size, if (eta.isEmpty()) "" else "$eta remaining")
     }
 
     private fun notification(percent: Int): Notification = NotificationCompat.Builder(this, "downloads")
@@ -82,6 +100,9 @@ class DownloadService : Service() {
     }
 
     companion object {
+        private val PROGRESS =
+            Regex("""of\s+~?\s*([\d.]+)(KiB|MiB|GiB)(?:\s+at\s+([\d.]+[KMG]?i?B/s))?(?:.*?ETA\s+([\d:]+))?""")
+
         fun start(context: Context, r: DownloadRequest) = ContextCompat.startForegroundService(
             context,
             Intent(context, DownloadService::class.java).putExtra("url", r.url).putExtra("audio", r.audioOnly)

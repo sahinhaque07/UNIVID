@@ -18,6 +18,11 @@ class DownloadRepositoryImpl(private val context: Context, private val dao: Down
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var currentId: String? = null
     @Volatile private var cancelled = false
+    @Volatile private var pausing = false
+
+    // The same request always uses the same folder, so a paused download can continue
+    private fun tempFolder(request: DownloadRequest) =
+        File(context.getExternalFilesDir(null) ?: context.filesDir, "tmp/${request.hashCode()}")
 
     private class Details(val media: MediaInfo, val json: String)
     private val cache = ConcurrentHashMap<String, Deferred<Details>>()
@@ -87,10 +92,13 @@ class DownloadRepositoryImpl(private val context: Context, private val dao: Down
         return Details(media, json)
     }
 
-    override suspend fun download(request: DownloadRequest, onProgress: (Float) -> Unit): Unit = withContext(Dispatchers.IO) {
+    override suspend fun download(request: DownloadRequest, onProgress: (Float, String) -> Unit): Unit = withContext(Dispatchers.IO) {
+        cancelled = false
+        pausing = false
         ready.await()
+        if (cancelled) throw StoppedException(pausing)
         val id = UUID.randomUUID().toString()
-        val temp = File(context.getExternalFilesDir(null) ?: context.filesDir, "tmp/$id").apply { mkdirs() }
+        val temp = tempFolder(request).apply { mkdirs() }
         val saved = cache[request.url]?.takeIf { it.isCompleted }?.let { runCatching { it.await() }.getOrNull() }
         val infoFile = File(context.cacheDir, "$id.info.json")
         saved?.let { infoFile.writeText(it.json) }
@@ -116,9 +124,8 @@ class DownloadRepositoryImpl(private val context: Context, private val dao: Down
         }
         try {
             currentId = id
-            cancelled = false
             fun run(reuse: Boolean) =
-                YoutubeDL.getInstance().execute(build(reuse), id) { progress, _, _ -> onProgress(progress) }
+                YoutubeDL.getInstance().execute(build(reuse), id) { progress, _, line -> onProgress(progress, line) }
             try {
                 run(saved != null)
             } catch (e: Exception) {
@@ -136,14 +143,31 @@ class DownloadRepositoryImpl(private val context: Context, private val dao: Down
                 MediaScannerConnection.scanFile(context, arrayOf(out.absolutePath), null, null)
                 dao.insert(DownloadEntity(title = file.name, path = out.absolutePath))
             }
+        } catch (e: Exception) {
+            if (cancelled) throw StoppedException(pausing)
+            throw e
         } finally {
             currentId = null
-            temp.deleteRecursively()
+            if (!pausing) temp.deleteRecursively()
             infoFile.delete()
         }
     }
 
+    override fun pause() {
+        pausing = true
+        stop()
+    }
+
     override fun cancel() {
+        pausing = false
+        stop()
+    }
+
+    override fun discard(request: DownloadRequest) {
+        tempFolder(request).deleteRecursively()
+    }
+
+    private fun stop() {
         cancelled = true
         currentId?.let { YoutubeDL.getInstance().destroyProcessById(it) }
     }

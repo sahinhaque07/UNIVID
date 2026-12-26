@@ -10,10 +10,14 @@ data class DownloadRequest(val url: String, val audioOnly: Boolean, val height: 
 
 sealed interface DownloadStatus {
     data object Idle : DownloadStatus
-    data class Running(val progress: Float) : DownloadStatus
+    data class Running(val progress: Float, val size: String = "", val eta: String = "") : DownloadStatus
+    data class Paused(val last: Running, val request: DownloadRequest) : DownloadStatus
     data object Done : DownloadStatus
     data class Failed(val message: String) : DownloadStatus
 }
+
+// Thrown when the person pauses or cancels, so it isn't shown as an error
+class StoppedException(val paused: Boolean) : Exception()
 
 class DownloadTracker {
     val status = MutableStateFlow<DownloadStatus>(DownloadStatus.Idle)
@@ -22,6 +26,8 @@ class DownloadTracker {
 interface DownloadRepository {
     val history: Flow<List<DownloadItem>>
     suspend fun fetchInfo(url: String): MediaInfo
-    suspend fun download(request: DownloadRequest, onProgress: (Float) -> Unit)
+    suspend fun download(request: DownloadRequest, onProgress: (Float, String) -> Unit)
     fun cancel()
+    fun pause()
+    fun discard(request: DownloadRequest)
 }

@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.univid.app.R
 import com.univid.app.domain.DownloadStatus
+import com.univid.app.download.DownloadService
 import kotlinx.coroutines.delay
 import org.koin.androidx.compose.koinViewModel
 
@@ -66,7 +67,7 @@ fun UnividApp(sharedUrl: String?, vm: HomeViewModel = koinViewModel()) {
                 else -> HomeScreen(state, vm)
             }
         }
-        StatusRow(state.download, vm::cancel)
+        StatusRow(state.download, page == 2, vm::cancel)
         Row(
             Modifier.fillMaxWidth()
                 .background(BarColor, RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp))
@@ -123,15 +124,25 @@ private fun Tab(label: String, icon: Int, selected: Boolean, onClick: () -> Unit
 }
 
 @Composable
-private fun StatusRow(status: DownloadStatus, cancel: () -> Unit) {
+private fun StatusRow(status: DownloadStatus, onDownloadPage: Boolean, cancel: () -> Unit) {
     val context = LocalContext.current
     LaunchedEffect(status) {
         if (status is DownloadStatus.Done) Toast.makeText(context, "Saved to Download/UNIVID", Toast.LENGTH_SHORT).show()
     }
     when (status) {
-        is DownloadStatus.Running -> Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            LinearProgressIndicator(progress = { status.progress }, modifier = Modifier.weight(1f), color = Purple)
-            TextButton(onClick = cancel) { Text("Cancel") }
+        // The download page has its own card, so these rows are only for other pages
+        is DownloadStatus.Running -> if (!onDownloadPage) {
+            Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                LinearProgressIndicator(progress = { status.progress }, modifier = Modifier.weight(1f), color = Purple)
+                TextButton(onClick = cancel) { Text("Cancel") }
+            }
+        }
+        is DownloadStatus.Paused -> if (!onDownloadPage) {
+            Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Download paused", Modifier.weight(1f), color = Color.White)
+                TextButton(onClick = { DownloadService.start(context, status.request) }) { Text("Resume") }
+                TextButton(onClick = cancel) { Text("Cancel") }
+            }
         }
         is DownloadStatus.Failed -> Text(status.message, Modifier.padding(16.dp), color = Color(0xFFFF8A80), maxLines = 3)
         else -> Unit
