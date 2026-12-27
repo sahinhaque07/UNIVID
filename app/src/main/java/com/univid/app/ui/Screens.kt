@@ -40,6 +40,10 @@ import com.univid.app.domain.*
 import com.univid.app.download.DownloadService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.text.BasicTextField
@@ -75,7 +79,7 @@ fun SplashScreen() {
 }
 
 @Composable
-private fun TopBar(title: String, left: Int, onLeft: () -> Unit, extra: (() -> Unit)? = null) {
+fun TopBar(title: String, left: Int, onLeft: () -> Unit, extra: (() -> Unit)? = null) {
     val context = LocalContext.current
     fun soon() = Toast.makeText(context, "Coming soon", Toast.LENGTH_SHORT).show()
     Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -90,13 +94,16 @@ private fun TopBar(title: String, left: Int, onLeft: () -> Unit, extra: (() -> U
 }
 
 @Composable
-fun HomeScreen(state: UiState, vm: HomeViewModel) {
+fun HomeScreen(state: UiState, vm: HomeViewModel, onGuide: () -> Unit) {
     val context = LocalContext.current
-    var guide by remember { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
     fun soon() = Toast.makeText(context, "Coming soon", Toast.LENGTH_SHORT).show()
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+        Modifier.fillMaxSize()
+            // Tapping an empty area leaves the link box
+            .pointerInput(Unit) { detectTapGestures { focus.clearFocus() } }
+            .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         TopBar("UNIVID", R.drawable.ic_menu, { soon() })
@@ -104,7 +111,7 @@ fun HomeScreen(state: UiState, vm: HomeViewModel) {
         PrimaryButton(if (state.loading) "Searching..." else "Search", vm::search)
         state.error?.let { Text(it, color = Color(0xFFFF8A80), maxLines = 4) }
         Row(
-            Modifier.fillMaxWidth().height(108.dp).glassCard().clickable { guide = true }.padding(30.dp, 0.dp),
+            Modifier.fillMaxWidth().height(108.dp).glassCard().clickable(onClick = onGuide).padding(30.dp, 0.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f)) {
@@ -123,12 +130,6 @@ fun HomeScreen(state: UiState, vm: HomeViewModel) {
         }
         Spacer(Modifier.height(8.dp))
     }
-    if (guide) AlertDialog(
-        onDismissRequest = { guide = false },
-        confirmButton = { TextButton(onClick = { guide = false }) { Text("OK") } },
-        title = { Text("How to download") },
-        text = { Text("1. Copy a link.\n2. Paste it and tap Search.\n3. Pick a quality.\n4. Tap Download.") }
-    )
 }
 
 @Composable
@@ -337,7 +338,11 @@ private fun LinkField(url: String, onChange: (String) -> Unit, onClear: () -> Un
     }
 
     Row(
-        Modifier.fillMaxWidth().height(77.dp).glassCard().padding(start = 24.dp, end = 8.dp),
+        Modifier.fillMaxWidth().height(77.dp)
+            .then(if (focused) Modifier.selectedGlow() else Modifier)
+            .glassCard()
+            .then(if (focused) Modifier.border(1.5.dp, SelectionBrush, RoundedCornerShape(15.dp)) else Modifier)
+            .padding(start = 24.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (url.isEmpty()) {
@@ -373,6 +378,20 @@ private fun LinkField(url: String, onChange: (String) -> Unit, onClear: () -> Un
                 drawLine(Color.White, Offset(size.width, 0f), Offset(0f, size.height), line, StrokeCap.Round)
             }
         }
+    }
+}
+
+// A soft purple halo just outside the box (UNIVID 2A)
+private fun Modifier.selectedGlow() = drawBehind {
+    for (ring in 1..6) {
+        val out = ring.dp.toPx()
+        drawRoundRect(
+            color = Color(0x039B51F5),
+            topLeft = Offset(-out, -out),
+            size = Size(size.width + out * 2, size.height + out * 2),
+            cornerRadius = CornerRadius(15.dp.toPx() + out),
+            style = Stroke(2.dp.toPx())
+        )
     }
 }
 

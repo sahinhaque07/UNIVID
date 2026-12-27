@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.univid.app.R
 import com.univid.app.domain.DownloadStatus
+import com.univid.app.domain.MediaInfo
 import com.univid.app.download.DownloadService
 import kotlinx.coroutines.delay
 import org.koin.androidx.compose.koinViewModel
@@ -30,21 +31,37 @@ import org.koin.androidx.compose.koinViewModel
 fun UnividApp(sharedUrl: String?, vm: HomeViewModel = koinViewModel()) {
     var splash by rememberSaveable { mutableStateOf(true) }
     var downloadsTab by rememberSaveable { mutableStateOf(false) }
+    var guide by rememberSaveable { mutableStateOf(false) }
     val state by vm.state.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) { delay(1200); splash = false }
-    LaunchedEffect(sharedUrl) { sharedUrl?.let(vm::onUrl) }
+    // Remember what is downloading, for the Downloads page
+    var active by remember { mutableStateOf<MediaInfo?>(null) }
+    var activeAudio by remember { mutableStateOf(false) }
+    LaunchedEffect(state.download is DownloadStatus.Running) {
+        if (state.download is DownloadStatus.Running && state.info != null) {
+            active = state.info
+            activeAudio = state.audioOnly
+        }
+    }
+    LaunchedEffect(sharedUrl) {
+        sharedUrl?.let {
+            guide = false
+            vm.onUrl(it)
+        }
+    }
 
     if (splash) {
         SplashScreen()
         return
     }
-    BackHandler(state.open || downloadsTab) {
-        if (downloadsTab) downloadsTab = false else vm.back()
+    BackHandler(state.open || downloadsTab || guide) {
+        if (downloadsTab) downloadsTab = false else if (guide) guide = false else vm.back()
     }
     Column(Modifier.fillMaxSize().background(Background).statusBarsPadding()) {
         val page = when {
             downloadsTab -> 3
+            guide -> 4
             !state.open -> 0
             state.info == null -> 1
             else -> 2
@@ -61,13 +78,14 @@ fun UnividApp(sharedUrl: String?, vm: HomeViewModel = koinViewModel()) {
             label = "page"
         ) { (target, info) ->
             when {
-                target == 3 -> DownloadsScreen(state.history)
+                target == 3 -> LibraryScreen(state.history, state.download, active, activeAudio, vm::pause, vm::cancel)
                 target == 1 -> LoadingScreen(state.audioOnly, vm::back)
                 target == 2 && info != null -> DownloadScreen(info, state, vm)
-                else -> HomeScreen(state, vm)
+                target == 4 -> HowToScreen { guide = false }
+                else -> HomeScreen(state, vm) { guide = true }
             }
         }
-        StatusRow(state.download, page == 2, vm::cancel)
+        StatusRow(state.download, page == 2 || page == 3, vm::cancel)
         Row(
             Modifier.fillMaxWidth()
                 .background(BarColor, RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp))
@@ -77,9 +95,13 @@ fun UnividApp(sharedUrl: String?, vm: HomeViewModel = koinViewModel()) {
         ) {
             Tab("HOME", R.drawable.ic_home, page == 0) {
                 downloadsTab = false
+                guide = false
                 if (state.open) vm.back()
             }
-            Tab("DOWNLOADS", R.drawable.ic_download, page == 3) { downloadsTab = true }
+            Tab("DOWNLOADS", R.drawable.ic_download, page == 3) {
+                guide = false
+                downloadsTab = true
+            }
         }
     }
 }

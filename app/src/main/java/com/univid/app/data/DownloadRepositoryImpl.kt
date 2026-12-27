@@ -107,7 +107,14 @@ class DownloadRepositoryImpl(private val context: Context, private val dao: Down
             addOption("--no-mtime")
             addOption("--concurrent-fragments", "4")
             addOption("--no-playlist")
-            addOption("-o", "${temp.absolutePath}/%(title).100B [%(id)s].%(ext)s")
+            addOption("-o", "${temp.absolutePath}/%(title).100B.%(ext)s")
+            // Title, artist, date and so on, saved inside the file
+            addOption("--embed-metadata")
+            // WAV files can't hold a cover picture
+            if (!(request.audioOnly && request.audioFormat == "wav")) {
+                addOption("--embed-thumbnail")
+                addOption("--convert-thumbnails", "jpg")
+            }
             if (request.audioOnly) {
                 addOption("-x")
                 addOption("--audio-format", request.audioFormat)
@@ -136,7 +143,8 @@ class DownloadRepositoryImpl(private val context: Context, private val dao: Down
             }
             val target = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "UNIVID")
             target.mkdirs()
-            temp.listFiles()?.forEach { file ->
+            val media = setOf("mp4", "mkv", "webm", "mov", "mp3", "m4a", "wav")
+            temp.listFiles()?.filter { it.extension.lowercase() in media }?.forEach { file ->
                 var out = File(target, file.name)
                 if (out.exists()) out = File(target, "${System.currentTimeMillis()}_${file.name}")
                 file.copyTo(out)
