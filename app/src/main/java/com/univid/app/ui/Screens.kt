@@ -3,7 +3,10 @@ package com.univid.app.ui
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.widget.Toast
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -112,7 +115,6 @@ fun HomeScreen(state: UiState, vm: HomeViewModel, onMenu: () -> Unit, onGuide: (
         })
         LinkField(state.url, vm::onUrl, vm::reset)
         PrimaryButton(if (state.loading) "Searching..." else "Search", vm::search)
-        state.error?.let { Text(it, color = Color(0xFFFF8A80), maxLines = 4) }
         Row(
             Modifier.fillMaxWidth().height(108.dp).glassCard().clickable(onClick = onGuide).padding(30.dp, 0.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -180,7 +182,9 @@ private fun megabytes(bytes: Long) = if (bytes > 0) " - %.1f MB".format(bytes / 
 private fun ChoiceCard(choices: List<Choice>, selected: String, onSelect: (String) -> Unit) {
     var expanded by remember { mutableStateOf(true) }
     val shown = if (expanded) choices else choices.filter { it.id == selected }
-    Column(Modifier.fillMaxWidth().glassCard().padding(horizontal = 17.dp, vertical = 4.dp)) {
+    Column(
+        Modifier.fillMaxWidth().animateContentSize(tween(250)).glassCard().padding(horizontal = 17.dp, vertical = 4.dp)
+    ) {
         shown.forEachIndexed { index, choice ->
             val on = choice.id == selected
             Row(
@@ -516,7 +520,7 @@ fun DownloadScreen(info: MediaInfo, state: UiState, vm: HomeViewModel) {
                 val to = if (end.isEmpty()) info.seconds else toSeconds(end)
                 val limited = end.isNotEmpty() || (start.isNotEmpty() && info.seconds > 0)
                 if (useRange && limited && to <= toSeconds(start)) {
-                    Toast.makeText(context, "End time must be after start time", Toast.LENGTH_SHORT).show()
+                    vm.showError(Messages.BAD_RANGE)
                 } else {
                     DownloadService.start(context, DownloadRequest(state.url.trim(), state.audioOnly, height,
                         if (useRange) start else "", if (useRange) end else "", audioFormat))
@@ -530,6 +534,8 @@ fun DownloadScreen(info: MediaInfo, state: UiState, vm: HomeViewModel) {
 @Composable
 private fun DownloadCard(status: DownloadStatus.Running, paused: Boolean, onPauseResume: () -> Unit, onCancel: () -> Unit) {
     val percent = (status.progress * 100).toInt()
+    // The bar glides to each new value instead of jumping
+    val progress by animateFloatAsState(status.progress.coerceIn(0f, 1f), tween(400), label = "progress")
     val title = when {
         paused -> "Paused"
         percent >= 100 -> "Processing..."
@@ -556,7 +562,7 @@ private fun DownloadCard(status: DownloadStatus.Running, paused: Boolean, onPaus
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f).height(15.dp).clip(CircleShape).background(Color(0x40623CEA))) {
                 Box(
-                    Modifier.fillMaxWidth(status.progress.coerceIn(0f, 1f)).fillMaxHeight()
+                    Modifier.fillMaxWidth(progress).fillMaxHeight()
                         .clip(CircleShape).background(Brush.horizontalGradient(listOf(Color(0xFF7C4DFF), Color(0xFFA855F7))))
                 )
             }

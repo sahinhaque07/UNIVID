@@ -2,6 +2,7 @@ package com.univid.app.ui
 
 import android.widget.Toast
 import androidx.compose.animation.*
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
@@ -132,6 +133,19 @@ fun UnividApp(sharedUrl: String?, vm: HomeViewModel = koinViewModel()) {
             }
         }
     }
+    // One popup for every error: search and input errors first, then failed downloads
+    val error = state.error
+    val download = state.download
+    if (error != null) {
+        ErrorPopup(
+            error,
+            onClose = vm::dismissError,
+            // Only a failed search can be retried from here
+            onRetry = if (error in Messages.all) null else vm::search
+        )
+    } else if (download is DownloadStatus.Failed) {
+        ErrorPopup(download.message, onClose = vm::dismissDownloadError)
+    }
     // Registered after the page, so Back closes the menu first
     BackHandler(drawer.isOpen) { closeMenu() }
 }
@@ -184,8 +198,9 @@ private fun StatusRow(status: DownloadStatus, onDownloadPage: Boolean, cancel: (
     when (status) {
         // The download page has its own card, so these rows are only for other pages
         is DownloadStatus.Running -> if (!onDownloadPage) {
+            val progress by animateFloatAsState(status.progress, tween(400), label = "progress")
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                LinearProgressIndicator(progress = { status.progress }, modifier = Modifier.weight(1f), color = Purple)
+                LinearProgressIndicator(progress = { progress }, modifier = Modifier.weight(1f), color = Purple)
                 TextButton(onClick = cancel) { Text("Cancel") }
             }
         }
@@ -196,7 +211,6 @@ private fun StatusRow(status: DownloadStatus, onDownloadPage: Boolean, cancel: (
                 TextButton(onClick = cancel) { Text("Cancel") }
             }
         }
-        is DownloadStatus.Failed -> Text(status.message, Modifier.padding(16.dp), color = Color(0xFFFF8A80), maxLines = 3)
         else -> Unit
     }
 }

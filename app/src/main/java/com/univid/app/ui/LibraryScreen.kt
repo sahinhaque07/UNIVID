@@ -9,10 +9,14 @@ import android.net.Uri
 import android.os.Environment
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -39,6 +43,7 @@ import com.univid.app.R
 import com.univid.app.domain.*
 import com.univid.app.download.DownloadService
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.DateFormat
@@ -163,7 +168,9 @@ fun LibraryScreen(
     onMenu: () -> Unit
 ) {
     val context = LocalContext.current
-    var tab by remember { mutableIntStateOf(0) }
+    // All, Videos, Audio and Image are pages that can be swiped or tapped
+    val pager = rememberPagerState { tabs.size }
+    val scope = rememberCoroutineScope()
     var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var days by remember { mutableIntStateOf(0) }
@@ -184,15 +191,17 @@ fun LibraryScreen(
     }
 
     fun soon() = Toast.makeText(context, "Coming soon", Toast.LENGTH_SHORT).show()
-    fun matches(title: String, type: String) =
+    fun matches(tab: Int, title: String, type: String) =
         (tab == 0 || tabs[tab].uppercase().startsWith(type)) && title.contains(query.trim(), ignoreCase = true)
 
     val now = System.currentTimeMillis()
-    val shown = history.distinctBy { it.path }.filter {
+    fun filesFor(tab: Int) = history.distinctBy { it.path }.filter {
         val file = File(it.path)
-        it.path !in removed && file.exists() && hiddenKey(it.path) !in hidden && matches(file.name, kind(it.path)) &&
+        it.path !in removed && file.exists() && hiddenKey(it.path) !in hidden && matches(tab, file.name, kind(it.path)) &&
                 (days == 0 || now - file.lastModified() < days * 86_400_000L)
     }
+    // The open page's files, used by Select All and Clear
+    val shown = filesFor(pager.currentPage)
     val selecting = selected.isNotEmpty()
 
     BackHandler(selecting || searching) {
@@ -252,47 +261,63 @@ fun LibraryScreen(
         }
         Row(Modifier.fillMaxWidth()) {
             tabs.forEachIndexed { index, name ->
-                Column(Modifier.weight(1f).clickable { tab = index }, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(name, Modifier.padding(vertical = 10.dp), color = if (tab == index) Color.White else Muted, fontSize = 16.sp)
-                    Box(Modifier.fillMaxWidth().height(3.dp).background(if (tab == index) Accent else Color.Transparent))
+                Box(
+                    Modifier.weight(1f).clickable { scope.launch { pager.animateScrollToPage(index) } },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(name, Modifier.padding(vertical = 10.dp),
+                        color = if (pager.currentPage == index) Color.White else Muted, fontSize = 16.sp)
                 }
             }
         }
+        // One underline that slides along with the finger
+        Box(
+            Modifier.fillMaxWidth(1f / tabs.size).height(3.dp)
+                .graphicsLayer { translationX = (pager.currentPage + pager.currentPageOffsetFraction) * size.width }
+                .background(Accent)
+        )
         HorizontalDivider(color = Color(0x22FFFFFF))
 
-        LazyColumn(
-            Modifier.weight(1f).padding(horizontal = 16.dp),
-            contentPadding = PaddingValues(vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            val running = status as? DownloadStatus.Running ?: (status as? DownloadStatus.Paused)?.last
-            val activeType = if (activeAudio) "AUDIO" else "VIDEO"
-            if (running != null && !selecting && matches(active?.title ?: "", activeType)) item(key = "active") {
-                ActiveCard(running, status, active, activeType, onCancel) {
-                    if (status is DownloadStatus.Paused) DownloadService.start(context, status.request) else onPause()
-                }
-            }
-            items(shown, key = { it.path }) { item ->
-                val path = item.path
-                val picked = path in selected
-                fun toggle() { selected = if (picked) selected - path else selected + path }
-                FileCard(
-                    path, selecting, picked,
-                    onClick = { if (selecting) toggle() else play(context, path) },
-                    onLongClick = { toggle() },
-                    onMenu = { menuOpen = it },
-                    onAction = {
-                        when (it) {
-                            "Play" -> play(context, path)
-                            "Share" -> share(context, listOf(path))
-                            "File Info" -> info = path
-                            "Remove from list" -> removeFromList(listOf(path))
-                            else -> confirm = setOf(path)
-                        }
+        // The next page is prepared ahead, so swiping stays smooth
+        HorizontalPager(pager, Modifier.weight(1f), beyondViewportPageCount = 1) { page ->
+            val files = filesFor(page)
+            LazyColumn(
+                Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                contentPadding = PaddingValues(vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                val running = status as? DownloadStatus.Running ?: (status as? DownloadStatus.Paused)?.last
+                val activeType = if (activeAudio) "AUDIO" else "VIDEO"
+                if (running != null && !selecting && matches(page, active?.title ?: "", activeType)) item(key = "active") {
+                    ActiveCard(running, status, active, activeType, onCancel) {
+                        if (status is DownloadStatus.Paused) DownloadService.start(context, status.request) else onPause()
                     }
-                )
+                }
+                items(files, key = { it.path }) { item ->
+                    val path = item.path
+                    val picked = path in selected
+                    fun toggle() { selected = if (picked) selected - path else selected + path }
+                    // A removed card fades out, then the ones below slide up
+                    Box(Modifier.animateItem()) {
+                        FileCard(
+                            path, selecting, picked,
+                            onClick = { if (selecting) toggle() else play(context, path) },
+                            onLongClick = { toggle() },
+                            onMenu = { menuOpen = it },
+                            onAction = {
+                                when (it) {
+                                    "Play" -> play(context, path)
+                                    "Share" -> share(context, listOf(path))
+                                    "File Info" -> info = path
+                                    "Remove from list" -> removeFromList(listOf(path))
+                                    else -> confirm = setOf(path)
+                                }
+                            }
+                        )
+                    }
+                }
+                if (files.isEmpty() && running == null) item { Text("Nothing here yet", color = Muted) }
             }
-            if (shown.isEmpty() && running == null) item { Text("Nothing here yet", color = Muted) }
         }
 
         if (selecting) Row(
@@ -408,6 +433,8 @@ private fun ActiveCard(
         }
     }
     val length = media?.seconds?.let { "%02d:%02d".format(it / 60, it % 60) }.orEmpty()
+    // The bar glides to each new value instead of jumping
+    val progress by animateFloatAsState(running.progress, tween(400), label = "progress")
     Column(Modifier.fillMaxWidth().glassCard().padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Thumb(picture, length)
@@ -419,7 +446,7 @@ private fun ActiveCard(
         }
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            LinearProgressIndicator({ running.progress }, Modifier.weight(1f).height(4.dp), color = Accent)
+            LinearProgressIndicator({ progress }, Modifier.weight(1f).height(4.dp), color = Accent)
             IconButton(onPauseResume) { Glyph(if (paused) "play" else "pause", size = 16) }
             IconButton(onCancel) { Glyph("close", size = 13) }
         }

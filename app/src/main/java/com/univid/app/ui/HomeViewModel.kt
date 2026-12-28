@@ -11,6 +11,15 @@ import kotlinx.coroutines.launch
 
 enum class Mode { VIDEO, AUDIO, PLAYLIST, CAPTURE }
 
+// The app's own error messages, shared with the error popup
+object Messages {
+    const val NO_LINK = "Paste a link first"
+    const val NO_MODE = "Select one of the four options first"
+    const val SOON = "Coming soon"
+    const val BAD_RANGE = "End time must be after start time"
+    val all = setOf(NO_LINK, NO_MODE, SOON, BAD_RANGE)
+}
+
 data class UiState(
     val url: String = "",
     val mode: Mode? = null,
@@ -65,6 +74,12 @@ class HomeViewModel(
     }
     fun pause() = repository.pause()
 
+    fun showError(message: String) = form.update { it.copy(error = message) }
+    fun dismissError() = form.update { it.copy(error = null) }
+    fun dismissDownloadError() {
+        if (tracker.status.value is DownloadStatus.Failed) tracker.status.value = DownloadStatus.Idle
+    }
+
     fun cancel() {
         val status = tracker.status.value
         if (status is DownloadStatus.Paused) {
@@ -78,12 +93,12 @@ class HomeViewModel(
     fun search() {
         val url = form.value.url.trim()
         if (url.isEmpty()) {
-            form.update { it.copy(error = "Paste a link first") }
+            form.update { it.copy(error = Messages.NO_LINK) }
             return
         }
         val mode = form.value.mode
         if (mode == null || mode == Mode.PLAYLIST || mode == Mode.CAPTURE) {
-            val message = if (mode == null) "Select one of the four options first" else "Coming soon"
+            val message = if (mode == null) Messages.NO_MODE else Messages.SOON
             form.update { it.copy(error = message) }
             return
         }
@@ -96,7 +111,7 @@ class HomeViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                form.update { it.copy(open = false, error = e.message, loading = false) }
+                form.update { it.copy(open = false, error = e.message ?: "Search failed", loading = false) }
             }
         }
     }
