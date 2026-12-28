@@ -68,7 +68,7 @@ private fun GlassMenu(open: Boolean, onClose: () -> Unit, content: @Composable C
 }
 
 @Composable
-private fun GlassDialog(
+fun GlassDialog(
     title: String, text: String, onClose: () -> Unit,
     buttons: @Composable RowScope.() -> Unit
 ) {
@@ -159,7 +159,8 @@ fun LibraryScreen(
     active: MediaInfo?,
     activeAudio: Boolean,
     onPause: () -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    onMenu: () -> Unit
 ) {
     val context = LocalContext.current
     var tab by remember { mutableIntStateOf(0) }
@@ -199,7 +200,7 @@ fun LibraryScreen(
     }
 
     val popup = menuOpen || confirm.isNotEmpty() || info != null || clearing
-    Column(Modifier.fillMaxSize().then(if (popup) Modifier.blur(10.dp) else Modifier)) {
+    Column(Modifier.fillMaxSize()) {
         // Header: title, search, or selection
         Row(
             Modifier.fillMaxWidth().background(if (selecting) Color(0xFF3B2468) else Color.Transparent)
@@ -240,7 +241,7 @@ fun LibraryScreen(
                     TextButton({ searching = false; query = ""; days = 0 }) { Text("Cancel", color = Color(0xFFC9B8FF)) }
                 }
                 else -> {
-                    IconButton({ soon() }) { Picture(R.drawable.ic_menu) }
+                    IconButton(onMenu) { Picture(R.drawable.ic_menu) }
                     Spacer(Modifier.width(48.dp))
                     Text("Downloads", Modifier.weight(1f), color = Color.White, fontSize = 24.sp,
                         fontWeight = FontWeight.Medium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
@@ -264,15 +265,6 @@ fun LibraryScreen(
             contentPadding = PaddingValues(vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Clears the entries shown in this tab
-            if (shown.isNotEmpty() && !selecting && !searching) item(key = "clear") {
-                Text(
-                    "Clear list",
-                    Modifier.fillMaxWidth().clickable { clearing = true },
-                    color = Color(0xFFC9B8FF), fontSize = 14.sp,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.End
-                )
-            }
             val running = status as? DownloadStatus.Running ?: (status as? DownloadStatus.Paused)?.last
             val activeType = if (activeAudio) "AUDIO" else "VIDEO"
             if (running != null && !selecting && matches(active?.title ?: "", activeType)) item(key = "active") {

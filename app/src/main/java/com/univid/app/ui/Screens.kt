@@ -94,7 +94,7 @@ fun TopBar(title: String, left: Int, onLeft: () -> Unit, extra: (() -> Unit)? = 
 }
 
 @Composable
-fun HomeScreen(state: UiState, vm: HomeViewModel, onGuide: () -> Unit) {
+fun HomeScreen(state: UiState, vm: HomeViewModel, onMenu: () -> Unit, onGuide: () -> Unit) {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     fun soon() = Toast.makeText(context, "Coming soon", Toast.LENGTH_SHORT).show()
@@ -106,7 +106,10 @@ fun HomeScreen(state: UiState, vm: HomeViewModel, onGuide: () -> Unit) {
             .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        TopBar("UNIVID", R.drawable.ic_menu, { soon() })
+        TopBar("UNIVID", R.drawable.ic_menu, {
+            focus.clearFocus()
+            onMenu()
+        })
         LinkField(state.url, vm::onUrl, vm::reset)
         PrimaryButton(if (state.loading) "Searching..." else "Search", vm::search)
         state.error?.let { Text(it, color = Color(0xFFFF8A80), maxLines = 4) }

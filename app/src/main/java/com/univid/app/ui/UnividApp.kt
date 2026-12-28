@@ -2,6 +2,7 @@ package com.univid.app.ui
 
 import android.widget.Toast
 import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -21,6 +22,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.univid.app.R
+import kotlinx.coroutines.launch
 import com.univid.app.domain.DownloadStatus
 import com.univid.app.domain.MediaInfo
 import com.univid.app.download.DownloadService
@@ -32,6 +34,11 @@ fun UnividApp(sharedUrl: String?, vm: HomeViewModel = koinViewModel()) {
     var splash by rememberSaveable { mutableStateOf(true) }
     var downloadsTab by rememberSaveable { mutableStateOf(false) }
     var guide by rememberSaveable { mutableStateOf(false) }
+    // The menu is a drawer: it follows the finger both when opening and closing
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    fun openMenu() { scope.launch { drawer.open() } }
+    fun closeMenu() { scope.launch { drawer.close() } }
     val state by vm.state.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) { delay(1200); splash = false }
@@ -47,6 +54,7 @@ fun UnividApp(sharedUrl: String?, vm: HomeViewModel = koinViewModel()) {
     LaunchedEffect(sharedUrl) {
         sharedUrl?.let {
             guide = false
+            drawer.close()
             vm.onUrl(it)
         }
     }
@@ -58,52 +66,74 @@ fun UnividApp(sharedUrl: String?, vm: HomeViewModel = koinViewModel()) {
     BackHandler(state.open || downloadsTab || guide) {
         if (downloadsTab) downloadsTab = false else if (guide) guide = false else vm.back()
     }
-    Column(Modifier.fillMaxSize().background(Background).statusBarsPadding()) {
-        val page = when {
-            downloadsTab -> 3
-            guide -> 4
-            !state.open -> 0
-            state.info == null -> 1
-            else -> 2
-        }
-        AnimatedContent(
-            targetState = page to state.info,
-            modifier = Modifier.weight(1f),
-            contentKey = { it.first },
-            transitionSpec = {
-                val direction = if (targetState.first > initialState.first) 1 else -1
-                (slideInHorizontally { direction * it / 4 } + fadeIn()) togetherWith
-                        (slideOutHorizontally { -direction * it / 4 } + fadeOut())
-            },
-            label = "page"
-        ) { (target, info) ->
-            when {
-                target == 3 -> LibraryScreen(state.history, state.download, active, activeAudio, vm::pause, vm::cancel)
-                target == 1 -> LoadingScreen(state.audioOnly, vm::back)
-                target == 2 && info != null -> DownloadScreen(info, state, vm)
-                target == 4 -> HowToScreen { guide = false }
-                else -> HomeScreen(state, vm) { guide = true }
+    ModalNavigationDrawer(
+        drawerState = drawer,
+        // Swipe left to right on the home page to open. Swipe back to close
+        gesturesEnabled = drawer.isOpen || (!downloadsTab && !guide && !state.open),
+        drawerContent = {
+            fun go(downloads: Boolean, howTo: Boolean) {
+                closeMenu()
+                downloadsTab = downloads
+                guide = howTo
+                if (!downloads && !howTo && state.open) vm.back()
             }
+            MenuScreen(
+                onClose = { closeMenu() },
+                onHome = { go(false, false) },
+                onDownloads = { go(true, false) },
+                onGuide = { go(false, true) }
+            )
         }
-        StatusRow(state.download, page == 2 || page == 3, vm::cancel)
-        Row(
-            Modifier.fillMaxWidth()
-                .background(BarColor, RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp))
-                .navigationBarsPadding().height(80.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Tab("HOME", R.drawable.ic_home, page == 0) {
-                downloadsTab = false
-                guide = false
-                if (state.open) vm.back()
+    ) {
+        Column(Modifier.fillMaxSize().background(Background).statusBarsPadding()) {
+            val page = when {
+                downloadsTab -> 3
+                guide -> 4
+                !state.open -> 0
+                state.info == null -> 1
+                else -> 2
             }
-            Tab("DOWNLOADS", R.drawable.ic_download, page == 3) {
-                guide = false
-                downloadsTab = true
+            AnimatedContent(
+                targetState = page to state.info,
+                modifier = Modifier.weight(1f),
+                contentKey = { it.first },
+                transitionSpec = {
+                    val direction = if (targetState.first > initialState.first) 1 else -1
+                    (slideInHorizontally { direction * it / 4 } + fadeIn()) togetherWith
+                            (slideOutHorizontally { -direction * it / 4 } + fadeOut())
+                },
+                label = "page"
+            ) { (target, info) ->
+                when {
+                    target == 3 -> LibraryScreen(state.history, state.download, active, activeAudio, vm::pause, vm::cancel) { openMenu() }
+                    target == 1 -> LoadingScreen(state.audioOnly, vm::back)
+                    target == 2 && info != null -> DownloadScreen(info, state, vm)
+                    target == 4 -> HowToScreen { guide = false }
+                    else -> HomeScreen(state, vm, onMenu = { openMenu() }) { guide = true }
+                }
+            }
+            StatusRow(state.download, page == 2 || page == 3, vm::cancel)
+            Row(
+                Modifier.fillMaxWidth()
+                    .background(BarColor, RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp))
+                    .navigationBarsPadding().height(80.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Tab("HOME", R.drawable.ic_home, page == 0) {
+                    downloadsTab = false
+                    guide = false
+                    if (state.open) vm.back()
+                }
+                Tab("DOWNLOADS", R.drawable.ic_download, page == 3) {
+                    guide = false
+                    downloadsTab = true
+                }
             }
         }
     }
+    // Registered after the page, so Back closes the menu first
+    BackHandler(drawer.isOpen) { closeMenu() }
 }
 
 @Composable
