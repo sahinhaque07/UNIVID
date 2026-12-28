@@ -6,9 +6,11 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import com.univid.app.data.AppSettings
 import com.univid.app.domain.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
@@ -103,11 +105,18 @@ class DownloadService : Service() {
         private val PROGRESS =
             Regex("""of\s+~?\s*([\d.]+)(KiB|MiB|GiB)(?:\s+at\s+([\d.]+[KMG]?i?B/s))?(?:.*?ETA\s+([\d:]+))?""")
 
-        fun start(context: Context, r: DownloadRequest) = ContextCompat.startForegroundService(
-            context,
-            Intent(context, DownloadService::class.java).putExtra("url", r.url).putExtra("audio", r.audioOnly)
-                .putExtra("height", r.height).putExtra("start", r.start).putExtra("end", r.end)
-                .putExtra("format", r.audioFormat)
-        )
+        fun start(context: Context, r: DownloadRequest) {
+            // A paused download stays paused, so it can be resumed later on Wi-Fi
+            if (AppSettings.blocksDownload(context)) {
+                Toast.makeText(context, "Wi-Fi Only is on. Connect to Wi-Fi or change it in Settings", Toast.LENGTH_LONG).show()
+                return
+            }
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, DownloadService::class.java).putExtra("url", r.url).putExtra("audio", r.audioOnly)
+                    .putExtra("height", r.height).putExtra("start", r.start).putExtra("end", r.end)
+                    .putExtra("format", r.audioFormat)
+            )
+        }
     }
 }

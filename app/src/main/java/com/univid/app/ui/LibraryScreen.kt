@@ -191,6 +191,7 @@ fun LibraryScreen(
     }
 
     fun soon() = Toast.makeText(context, "Coming soon", Toast.LENGTH_SHORT).show()
+    val openSettings = LocalOpenSettings.current
     fun matches(tab: Int, title: String, type: String) =
         (tab == 0 || tabs[tab].uppercase().startsWith(type)) && title.contains(query.trim(), ignoreCase = true)
 
@@ -255,7 +256,7 @@ fun LibraryScreen(
                     Text("Downloads", Modifier.weight(1f), color = Color.White, fontSize = 24.sp,
                         fontWeight = FontWeight.Medium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     IconButton({ searching = true }) { Picture(R.drawable.ic_search, 22) }
-                    IconButton({ soon() }) { Picture(R.drawable.ic_settings) }
+                    IconButton(openSettings) { Picture(R.drawable.ic_settings) }
                 }
             }
         }

@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.univid.app.R
+import com.univid.app.data.AppSettings
 import com.univid.app.domain.*
 import com.univid.app.download.DownloadService
 import kotlinx.coroutines.Dispatchers
@@ -83,8 +84,7 @@ fun SplashScreen() {
 
 @Composable
 fun TopBar(title: String, left: Int, onLeft: () -> Unit, extra: (() -> Unit)? = null) {
-    val context = LocalContext.current
-    fun soon() = Toast.makeText(context, "Coming soon", Toast.LENGTH_SHORT).show()
+    val openSettings = LocalOpenSettings.current
     Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onLeft) { Icon(painterResource(left), null, Modifier.size(24.dp), tint = Color.White) }
         Text(title, Modifier.weight(1f), color = Color.White, fontSize = 24.sp,
@@ -92,7 +92,7 @@ fun TopBar(title: String, left: Int, onLeft: () -> Unit, extra: (() -> Unit)? = 
         extra?.let {
             IconButton(onClick = it) { Icon(painterResource(R.drawable.ic_share), "Share", Modifier.size(23.dp), tint = Color.White) }
         }
-        IconButton(onClick = { soon() }) { Icon(painterResource(R.drawable.ic_settings), "Settings", Modifier.size(25.dp), tint = Color.White) }
+        IconButton(onClick = openSettings) { Icon(painterResource(R.drawable.ic_settings), "Settings", Modifier.size(25.dp), tint = Color.White) }
     }
 }
 
@@ -414,7 +414,12 @@ private fun Modifier.fadeEnd() = graphicsLayer(compositingStrategy = Compositing
 @Composable
 fun DownloadScreen(info: MediaInfo, state: UiState, vm: HomeViewModel) {
     val context = LocalContext.current
-    var height by remember(info) { mutableIntStateOf(info.qualities.firstOrNull()?.height ?: 0) }
+    // Start on the quality chosen in Settings, or the closest one below it
+    var height by remember(info) {
+        val wanted = AppSettings.quality
+        val match = info.qualities.firstOrNull { wanted == 0 || it.height <= wanted } ?: info.qualities.lastOrNull()
+        mutableIntStateOf(match?.height ?: 0)
+    }
     var audioFormat by remember(info) { mutableStateOf("mp3") }
     var start by remember(info) { mutableStateOf("") }
     var end by remember(info) { mutableStateOf("") }

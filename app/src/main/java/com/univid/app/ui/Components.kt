@@ -13,8 +13,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.univid.app.data.AppSettings
 
-val Background = Color(0xFF18191B)
+// Black or dark grey, as chosen in Settings
+val Background get() = if (AppSettings.trueBlack) Color.Black else Color(0xFF18191B)
 val BarColor = Color(0xFF343537)
 val Purple = Color(0xFF623CEA)
 private val Shape15 = RoundedCornerShape(15.dp)

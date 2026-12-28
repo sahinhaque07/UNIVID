@@ -49,11 +49,10 @@ private const val APP_LINK = "https://github.com/sahinhaque07/UNIVID"
 
 // UNIVID 2C
 @Composable
-fun MenuScreen(onClose: () -> Unit, onHome: () -> Unit, onDownloads: () -> Unit, onGuide: () -> Unit) {
+fun MenuScreen(onClose: () -> Unit, onHome: () -> Unit, onDownloads: () -> Unit, onGuide: () -> Unit, onSettings: () -> Unit) {
     val context = LocalContext.current
     var about by remember { mutableStateOf(false) }
     val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
-    fun soon() = Toast.makeText(context, "Coming soon", Toast.LENGTH_SHORT).show()
 
     // Name and photo are saved on the phone
     val prefs = remember { context.getSharedPreferences("profile", Context.MODE_PRIVATE) }
@@ -175,7 +174,7 @@ fun MenuScreen(onClose: () -> Unit, onHome: () -> Unit, onDownloads: () -> Unit,
             Line()
             Entry("How to Download", { InfoIcon() }, onGuide)
             Line()
-            Entry("Settings", { Picture(R.drawable.ic_settings) }) { soon() }
+            Entry("Settings", { Picture(R.drawable.ic_settings) }, onSettings)
         }
 
         Section("MORE")
