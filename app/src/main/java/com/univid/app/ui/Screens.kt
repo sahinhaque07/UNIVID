@@ -106,6 +106,7 @@ fun HomeScreen(state: UiState, vm: HomeViewModel, onMenu: () -> Unit, onGuide: (
         Modifier.fillMaxSize()
             // Tapping an empty area leaves the link box
             .pointerInput(Unit) { detectTapGestures { focus.clearFocus() } }
+            .elasticScroll()
             .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -448,7 +449,7 @@ fun DownloadScreen(info: MediaInfo, state: UiState, vm: HomeViewModel) {
                 scroll.animateScrollTo(scroll.maxValue)
             }
         }
-        Column(Modifier.weight(1f).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f).elasticScroll().verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // 15 + 12 spacing + 18 inside the top bar = 45 below the title
             Spacer(Modifier.height(15.dp))
             // Wide thumbnails follow UNIVID 4, square ones follow UNIVID 3

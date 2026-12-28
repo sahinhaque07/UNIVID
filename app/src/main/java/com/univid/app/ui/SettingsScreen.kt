@@ -81,8 +81,10 @@ fun SettingsScreen(busy: Boolean, onBack: () -> Unit) {
 
     Column(
         Modifier.fillMaxSize()
-            .background(Brush.radialGradient(listOf(Color(0x333D2A8C), Color.Transparent), Offset(150f, 100f), 800f))
+            .background(Brush.radialGradient(listOf(Color(0x333D2A8C), Color.Transparent), Offset(150f, 250f), 800f))
             .pointerInput(Unit) { detectTapGestures { } }
+            // After the background, so the color also fills behind the system bars
+            .statusBarsPadding().navigationBarsPadding()
             .padding(horizontal = 16.dp)
     ) {
         Box(Modifier.fillMaxWidth().height(64.dp), contentAlignment = Alignment.Center) {
@@ -91,7 +93,7 @@ fun SettingsScreen(busy: Boolean, onBack: () -> Unit) {
             }
             Text("Settings", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Medium)
         }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+        Column(Modifier.weight(1f).elasticScroll().verticalScroll(rememberScrollState())) {
             Group("PREFERENCES") {
                 SettingRow("video", "Download Quality", value = qualityName(AppSettings.quality)) { dialog = "quality" }
                 Separator()
@@ -194,34 +196,54 @@ private fun Separator() = HorizontalDivider(color = Color(0x26FFFFFF))
 @Composable
 fun SlidingPanel(open: Boolean, onClose: () -> Unit, content: @Composable () -> Unit) {
     // 0 is off screen, 1 is fully open
-    val progress = remember { Animatable(if (open) 1f else 0f) }
-    val visible by remember { derivedStateOf { progress.value > 0f } }
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(open) { progress.animateTo(if (open) 1f else 0f, tween(300, easing = FastOutSlowInEasing)) }
+    var progress by remember { mutableFloatStateOf(if (open) 1f else 0f) }
+    var dragging by remember { mutableStateOf(false) }
+    // Speed of the finger when it lets go, so the animation carries on from it
+    var fling by remember { mutableFloatStateOf(0f) }
+    val visible by remember { derivedStateOf { progress > 0f } }
+
+    // The only place that animates. While no finger is dragging, the panel
+    // always travels to fully open or fully closed, so it can't stop halfway
+    LaunchedEffect(open, dragging) {
+        if (dragging) return@LaunchedEffect
+        val speed = fling
+        fling = 0f
+        animate(
+            initialValue = progress,
+            targetValue = if (open) 1f else 0f,
+            initialVelocity = speed,
+            animationSpec = spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow, 0.001f)
+        ) { value, _ -> progress = value.coerceIn(0f, 1f) }
+    }
     if (!open && !visible) return
     BackHandler(open, onClose)
+    // If the panel is removed in the middle of a drag, forget the drag
+    DisposableEffect(Unit) { onDispose { dragging = false } }
     BoxWithConstraints(
-        Modifier.fillMaxSize().drawBehind { drawRect(Color.Black.copy(alpha = 0.5f * progress.value)) }
+        Modifier.fillMaxSize().drawBehind { drawRect(Color.Black.copy(alpha = 0.5f * progress)) }
     ) {
         val width = constraints.maxWidth.toFloat()
         Box(
             Modifier.fillMaxSize()
-                .graphicsLayer { translationX = (1f - progress.value) * width }
+                .graphicsLayer { translationX = (1f - progress) * width }
                 .background(Background)
                 // The panel follows the finger
                 .draggable(
+                    // Moves at once, with no coroutine that could run late
                     rememberDraggableState { delta ->
-                        scope.launch { progress.snapTo((progress.value - delta / width).coerceIn(0f, 1f)) }
+                        progress = (progress - delta / width).coerceIn(0f, 1f)
                     },
                     Orientation.Horizontal,
+                    onDragStarted = { dragging = true },
                     onDragStopped = { velocity ->
                         // A quick flick decides, otherwise the halfway point does
-                        if (velocity > 1000f || (progress.value < 0.5f && velocity > -1000f)) onClose()
-                        else progress.animateTo(1f, tween(200))
+                        val close = velocity > 1000f || (progress < 0.5f && velocity > -1000f)
+                        fling = -velocity / width
+                        if (close) onClose()
+                        dragging = false
                     }
                 )
                 .pointerInput(Unit) { detectTapGestures { } }
-                .statusBarsPadding().navigationBarsPadding()
         ) { content() }
     }
 }

@@ -280,7 +280,7 @@ fun LibraryScreen(
         HorizontalDivider(color = Color(0x22FFFFFF))
 
         // The next page is prepared ahead, so swiping stays smooth
-        HorizontalPager(pager, Modifier.weight(1f), beyondViewportPageCount = 1) { page ->
+        HorizontalPager(pager, Modifier.weight(1f).elasticScroll(), beyondViewportPageCount = 1) { page ->
             val files = filesFor(page)
             LazyColumn(
                 Modifier.fillMaxSize().padding(horizontal = 16.dp),

@@ -26,6 +26,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.univid.app.R
 import android.content.Context
+import android.content.ClipData
+import android.content.pm.ApplicationInfo
+import androidx.core.content.FileProvider
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.os.Build
@@ -97,6 +100,40 @@ fun MenuScreen(onClose: () -> Unit, onHome: () -> Unit, onDownloads: () -> Unit,
     }
 
 
+    // Sends the installed APK itself, so another phone can install it
+    var sharing by remember { mutableStateOf(false) }
+    fun shareApp() {
+        if (sharing) return
+        // Android Studio's Run button makes a test APK that other phones refuse to install
+        if (context.applicationInfo.flags and ApplicationInfo.FLAG_TEST_ONLY != 0) {
+            Toast.makeText(context, "This is a test build. Install a built APK to share it", Toast.LENGTH_LONG).show()
+            return
+        }
+        sharing = true
+        Toast.makeText(context, "Preparing APK...", Toast.LENGTH_SHORT).show()
+        scope.launch {
+            val apk = withContext(Dispatchers.IO) {
+                runCatching {
+                    // A copy with a readable name, instead of "base.apk"
+                    val copy = File(context.cacheDir, "share/UNIVID-$version.apk")
+                    File(context.applicationInfo.sourceDir).copyTo(copy, overwrite = true)
+                }.getOrNull()
+            }
+            sharing = false
+            if (apk == null) {
+                Toast.makeText(context, "Couldn't prepare the APK. Check free storage", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.share", apk)
+            val send = Intent(Intent.ACTION_SEND)
+                .setType("application/vnd.android.package-archive")
+                .putExtra(Intent.EXTRA_STREAM, uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            send.clipData = ClipData.newRawUri("UNIVID", uri)
+            context.startActivity(Intent.createChooser(send, "Share App"))
+        }
+    }
+
     Column(
         Modifier.fillMaxSize()
             .background(Background)
@@ -104,6 +141,7 @@ fun MenuScreen(onClose: () -> Unit, onHome: () -> Unit, onDownloads: () -> Unit,
             // Stops taps from reaching the page underneath
             .pointerInput(Unit) { detectTapGestures { } }
             .statusBarsPadding().navigationBarsPadding()
+            .elasticScroll()
             .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)
     ) {
         Box(Modifier.fillMaxWidth().height(64.dp), contentAlignment = Alignment.Center) {
@@ -182,9 +220,7 @@ fun MenuScreen(onClose: () -> Unit, onHome: () -> Unit, onDownloads: () -> Unit,
             Entry("About UNIVID", { InfoIcon() }) { about = true }
             Line()
             Entry("Share App", { Picture(R.drawable.ic_share) }) {
-                val send = Intent(Intent.ACTION_SEND).setType("text/plain")
-                    .putExtra(Intent.EXTRA_TEXT, "Try UNIVID: $APP_LINK")
-                context.startActivity(Intent.createChooser(send, "Share App"))
+                shareApp()
             }
         }
 

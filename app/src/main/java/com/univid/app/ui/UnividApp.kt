@@ -227,7 +227,7 @@ private fun StatusRow(status: DownloadStatus, onDownloadPage: Boolean, cancel: (
 
 @Composable
 private fun LoadingScreen(audio: Boolean, back: () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxSize().elasticScroll().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = back) {
                 Icon(painterResource(R.drawable.ic_back), "Back", Modifier.size(24.dp), tint = Color.White)
