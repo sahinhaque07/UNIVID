@@ -233,21 +233,13 @@ private fun StatusRow(status: DownloadStatus, onDownloadPage: Boolean, cancel: (
 
 @Composable
 private fun LoadingScreen(title: String, back: () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = back) {
-                Icon(painterResource(R.drawable.ic_back), "Back", Modifier.size(24.dp), tint = Color.White)
-            }
-            Text(title, color = Color.White, fontSize = 24.sp)
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        TopBar(title, R.drawable.ic_back, back)
+        // Grey shapes where the details will appear
+        Column(Modifier.weight(1f).elasticScroll().verticalScroll(rememberScrollState())) {
+            if (title == "Capture") CaptureSkeleton()
+            else QualitySkeleton(if (title == "Download Audio") 2 else 5)
         }
-        Column(
-            Modifier.weight(1f).fillMaxWidth().elasticScroll(),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            CircularProgressIndicator(color = Purple)
-            Spacer(Modifier.height(16.dp))
-            Text("Getting details...", color = Color.White)
-        }
+        Bone(Modifier.padding(vertical = 12.dp).fillMaxWidth().height(55.dp), 15.dp)
     }
 }

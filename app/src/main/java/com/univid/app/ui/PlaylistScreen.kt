@@ -232,12 +232,16 @@ fun PlaylistScreen(info: MediaInfo, state: UiState, vm: HomeViewModel) {
         }
     }
     val videos = Playlist.videos
+    // Also true for the first moment, before the search has started
+    val loading = Playlist.request !== info || (Playlist.busy && videos == null)
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         TopBar("Playlist to PDF", R.drawable.ic_back, vm::back)
         Column(Modifier.weight(1f).elasticScroll().verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.height(16.dp))
-            if (videos != null) {
+            if (loading) {
+                PlaylistSkeleton()
+            } else if (videos != null) {
                 Column(Modifier.fillMaxWidth().glassCard().padding(16.dp)) {
                     picture?.let {
                         // Original shape, never cropped
@@ -256,18 +260,14 @@ fun PlaylistScreen(info: MediaInfo, state: UiState, vm: HomeViewModel) {
                     DownloadStatus.Running(Playlist.progress, "${videos.size} videos"), Playlist.paused,
                     onPauseResume = Playlist::togglePause, onCancel = Playlist::cancel
                 )
-            } else if (Playlist.busy) {
-                Spacer(Modifier.height(120.dp))
-                CircularProgressIndicator(color = Purple)
-                Spacer(Modifier.height(16.dp))
             }
             Text(Playlist.status, Modifier.padding(top = 16.dp), color = Color.White, fontSize = 14.sp)
         }
         Box(Modifier.padding(vertical = 12.dp)) {
             when {
+                loading -> BusyButton("Searching...")
                 Playlist.writing -> BusyButton(if (Playlist.paused) "Paused" else "Downloading")
                 videos != null -> PrimaryButton("Download") { Playlist.download(context.applicationContext) }
-                Playlist.busy -> BusyButton("Searching...")
                 else -> PrimaryButton("Try Again") { Playlist.start(context.applicationContext, state.url.trim()) }
             }
         }
