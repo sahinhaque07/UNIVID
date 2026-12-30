@@ -96,7 +96,7 @@ private val dates = listOf("Any date" to 0, "Today" to 1, "Last 7 days" to 7, "L
 
 private fun kind(path: String) = when (path.substringAfterLast('.').lowercase()) {
     "mp3", "m4a", "wav" -> "AUDIO"
-    "jpg", "jpeg", "png", "webp" -> "IMAGE"
+    "jpg", "jpeg", "png", "webp", "pdf" -> "IMAGE"
     else -> "VIDEO"
 }
 
@@ -109,6 +109,12 @@ private class Details(val picture: ImageBitmap?, val length: String, val quality
 
 // Cover, length and quality are read from the file itself
 private fun readDetails(path: String): Details {
+    if (kind(path) == "IMAGE") {
+        // Pictures are read directly, at a quarter size. A PDF has no preview
+        val small = BitmapFactory.Options().apply { inSampleSize = 4 }
+        val picture = BitmapFactory.decodeFile(path, small)?.asImageBitmap()
+        return Details(picture, "", path.substringAfterLast('.').uppercase())
+    }
     val reader = MediaMetadataRetriever()
     return try {
         reader.setDataSource(path)
@@ -144,7 +150,7 @@ private fun withUris(context: Context, paths: List<String>, use: (ArrayList<Uri>
 }
 
 private fun play(context: Context, path: String) = withUris(context, listOf(path)) {
-    val type = kind(path).lowercase() + "/*"
+    val type = if (path.endsWith(".pdf")) "application/pdf" else kind(path).lowercase() + "/*"
     val view = Intent(Intent.ACTION_VIEW).setDataAndType(it[0], type)
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
     runCatching { context.startActivity(view) }

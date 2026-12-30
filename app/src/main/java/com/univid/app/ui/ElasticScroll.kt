@@ -8,8 +8,9 @@ import androidx.compose.foundation.gestures.rememberScrollableState
 import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -19,11 +20,21 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 
+// ---- Change these to control the effect ----
+// How far the page follows your finger: 0f = not at all, 1f = fully
+private const val STRENGTH = 0.2f
+// The farthest the page can stretch, in dp
+private const val MAX_PULL = 45
+// Bounce after a fast swipe reaches the end: 0f = no bounce
+private const val BOUNCE = 0.06f
+// How quickly it springs back: a bigger number is faster
+private const val RETURN_SPEED = Spring.StiffnessMediumLow
+
 // Swiping up or down past the end pulls the page a little, then it springs back.
 // Works on short pages too. Put it BEFORE verticalScroll in the modifier chain
 @Composable
 fun Modifier.elasticScroll(): Modifier {
-    val limit = with(LocalDensity.current) { 120.dp.toPx() }
+    val limit = with(LocalDensity.current) { MAX_PULL.dp.toPx() }
     var pull by remember { mutableFloatStateOf(0f) }
     val connection = remember(limit) {
         object : NestedScrollConnection {
@@ -38,7 +49,7 @@ fun Modifier.elasticScroll(): Modifier {
             // Whatever the list could not scroll becomes the pull, harder the further it goes
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                 if (source != NestedScrollSource.UserInput || available.y == 0f) return Offset.Zero
-                val resistance = 0.45f * (1f - abs(pull) / limit)
+                val resistance = STRENGTH * (1f - abs(pull) / limit)
                 pull = (pull + available.y * resistance).coerceIn(-limit, limit)
                 return Offset(0f, available.y)
             }
@@ -47,19 +58,19 @@ fun Modifier.elasticScroll(): Modifier {
                 initialValue = pull,
                 targetValue = 0f,
                 initialVelocity = speed,
-                animationSpec = spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow)
+                animationSpec = spring(Spring.DampingRatioNoBouncy, RETURN_SPEED)
             ) { value, _ -> pull = value.coerceIn(-limit, limit) }
 
             // The finger lifted while the page was pulled
             override suspend fun onPreFling(available: Velocity): Velocity {
                 if (pull == 0f) return Velocity.Zero
-                settle(available.y * 0.3f)
+                settle(available.y * BOUNCE)
                 return available
             }
 
             // A fast scroll reached the end: give a small bounce
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                if (available.y != 0f || pull != 0f) settle(available.y * 0.15f)
+                if (available.y != 0f || pull != 0f) settle(available.y * BOUNCE)
                 return available
             }
         }
@@ -67,6 +78,9 @@ fun Modifier.elasticScroll(): Modifier {
     return nestedScroll(connection)
         // Catches swipes on pages that have nothing to scroll
         .scrollable(rememberScrollableState { 0f }, Orientation.Vertical)
-        .clipToBounds()
+        // Clip top and bottom only, so glows at the sides are not cut off
+        .drawWithContent {
+            clipRect(left = -size.width, right = size.width * 2) { this@drawWithContent.drawContent() }
+        }
         .graphicsLayer { translationY = pull }
 }

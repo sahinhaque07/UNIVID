@@ -112,8 +112,14 @@ fun UnividApp(sharedUrl: String?, vm: HomeViewModel = koinViewModel()) {
                 ) { (target, info) ->
                     when {
                         target == 3 -> LibraryScreen(state.history, state.download, active, activeAudio, vm::pause, vm::cancel) { openMenu() }
-                        target == 1 -> LoadingScreen(state.audioOnly, vm::back)
-                        target == 2 && info != null -> DownloadScreen(info, state, vm)
+                        target == 1 -> LoadingScreen(
+                            if (state.mode == Mode.CAPTURE) "Capture" else if (state.audioOnly) "Download Audio" else "Download Video",
+                            vm::back
+                        )
+                        target == 2 && info != null ->
+                            if (state.mode == Mode.PLAYLIST) PlaylistScreen(info, state, vm)
+                            else if (state.mode == Mode.CAPTURE) CaptureScreen(info, state, vm)
+                            else DownloadScreen(info, state, vm)
                         target == 4 -> HowToScreen { guide = false }
                         else -> HomeScreen(state, vm, onMenu = { openMenu() }) { guide = true }
                     }
@@ -226,18 +232,22 @@ private fun StatusRow(status: DownloadStatus, onDownloadPage: Boolean, cancel: (
 }
 
 @Composable
-private fun LoadingScreen(audio: Boolean, back: () -> Unit) {
-    Column(Modifier.fillMaxSize().elasticScroll().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+private fun LoadingScreen(title: String, back: () -> Unit) {
+    Column(Modifier.fillMaxSize().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = back) {
                 Icon(painterResource(R.drawable.ic_back), "Back", Modifier.size(24.dp), tint = Color.White)
             }
-            Text(if (audio) "Download Audio" else "Download Video", color = Color.White, fontSize = 24.sp)
+            Text(title, color = Color.White, fontSize = 24.sp)
         }
-        Spacer(Modifier.weight(1f))
-        CircularProgressIndicator(color = Purple)
-        Spacer(Modifier.height(16.dp))
-        Text("Getting details...", color = Color.White)
-        Spacer(Modifier.weight(1f))
+        Column(
+            Modifier.weight(1f).fillMaxWidth().elasticScroll(),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            CircularProgressIndicator(color = Purple)
+            Spacer(Modifier.height(16.dp))
+            Text("Getting details...", color = Color.White)
+        }
     }
 }

@@ -17,7 +17,8 @@ object Messages {
     const val NO_MODE = "Select one of the four options first"
     const val SOON = "Coming soon"
     const val BAD_RANGE = "End time must be after start time"
-    val all = setOf(NO_LINK, NO_MODE, SOON, BAD_RANGE)
+    const val NOT_PLAYLIST = "Paste a YouTube playlist link"
+    val all = setOf(NO_LINK, NO_MODE, SOON, BAD_RANGE, NOT_PLAYLIST)
 }
 
 data class UiState(
@@ -48,7 +49,8 @@ class HomeViewModel(
     fun onUrl(url: String) {
         form.update { it.copy(url = url, error = null) }
         prefetch?.cancel()
-        if (!url.trim().startsWith("http")) return
+        // A whole playlist is slow to read as one video, so it isn't read ahead
+        if (!url.trim().startsWith("http") || "/playlist?" in url) return
         prefetch = viewModelScope.launch {
             delay(600)
             try {
@@ -97,9 +99,18 @@ class HomeViewModel(
             return
         }
         val mode = form.value.mode
-        if (mode == null || mode == Mode.PLAYLIST || mode == Mode.CAPTURE) {
-            val message = if (mode == null) Messages.NO_MODE else Messages.SOON
-            form.update { it.copy(error = message) }
+        if (mode == Mode.PLAYLIST) {
+            if (("youtube.com" !in url && "youtu.be" !in url) || "list=" !in url) {
+                form.update { it.copy(error = Messages.NOT_PLAYLIST) }
+                return
+            }
+            prefetch?.cancel()
+            // An empty placeholder opens the page. The playlist page does its own reading
+            form.update { it.copy(open = true, info = MediaInfo("", "", null, emptyList()), loading = false, error = null) }
+            return
+        }
+        if (mode == null) {
+            form.update { it.copy(error = Messages.NO_MODE) }
             return
         }
         if (form.value.loading) return

@@ -141,8 +141,7 @@ fun MenuScreen(onClose: () -> Unit, onHome: () -> Unit, onDownloads: () -> Unit,
             // Stops taps from reaching the page underneath
             .pointerInput(Unit) { detectTapGestures { } }
             .statusBarsPadding().navigationBarsPadding()
-            .elasticScroll()
-            .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)
+            .padding(horizontal = 16.dp)
     ) {
         Box(Modifier.fillMaxWidth().height(64.dp), contentAlignment = Alignment.Center) {
             IconButton(onClose, Modifier.align(Alignment.CenterStart)) {
@@ -152,82 +151,84 @@ fun MenuScreen(onClose: () -> Unit, onHome: () -> Unit, onDownloads: () -> Unit,
         }
         Spacer(Modifier.height(27.dp))
 
-        Row(
-            Modifier.fillMaxWidth().height(126.dp).menuCard().padding(start = 17.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box {
-                Box(
-                    Modifier.size(77.dp)
-                        .background(Brush.linearGradient(listOf(Color(0xFF7C4DFF), Color(0xFFD44CF5))), CircleShape)
-                        .clip(CircleShape)
-                        // Tapping the picture changes it
-                        .clickable(onClickLabel = "Change photo") {
-                            if (photoPath == null) choosePhoto() else photoOptions = true
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    val picture = photo
-                    if (picture == null) UserIcon()
-                    else Image(picture, "Profile photo", Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
+        Column(Modifier.weight(1f).elasticScroll().verticalScroll(rememberScrollState())) {
+            Row(
+                Modifier.fillMaxWidth().height(126.dp).menuCard().padding(start = 17.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box {
+                    Box(
+                        Modifier.size(77.dp)
+                            .background(Brush.linearGradient(listOf(Color(0xFF7C4DFF), Color(0xFFD44CF5))), CircleShape)
+                            .clip(CircleShape)
+                            // Tapping the picture changes it
+                            .clickable(onClickLabel = "Change photo") {
+                                if (photoPath == null) choosePhoto() else photoOptions = true
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val picture = photo
+                        if (picture == null) UserIcon()
+                        else Image(picture, "Profile photo", Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
+                    }
+                    PopupMenu(photoOptions, { photoOptions = false }) {
+                        DropdownMenuItem({ Text("Change photo", color = Color.White) }, {
+                            photoOptions = false
+                            choosePhoto()
+                        }, leadingIcon = { PhotoIcon() })
+                        DropdownMenuItem({ Text("Remove photo", color = Color(0xFFE5484D)) }, {
+                            photoOptions = false
+                            removePhoto()
+                        }, leadingIcon = { TrashIcon() })
+                    }
                 }
-                PopupMenu(photoOptions, { photoOptions = false }) {
-                    DropdownMenuItem({ Text("Change photo", color = Color.White) }, {
-                        photoOptions = false
-                        choosePhoto()
-                    }, leadingIcon = { PhotoIcon() })
-                    DropdownMenuItem({ Text("Remove photo", color = Color(0xFFE5484D)) }, {
-                        photoOptions = false
-                        removePhoto()
-                    }, leadingIcon = { TrashIcon() })
+                Spacer(Modifier.width(18.dp))
+                Text(name, Modifier.weight(1f), color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Box {
+                    IconButton({ options = true }) { Text("⋮", color = Color(0xFFB8B5C4), fontSize = 24.sp) }
+                    PopupMenu(options, { options = false }) {
+                        DropdownMenuItem({ Text("Edit name", color = Color.White) }, {
+                            options = false
+                            editing = name
+                        }, leadingIcon = { PencilIcon() })
+                        DropdownMenuItem({ Text("Change photo", color = Color.White) }, {
+                            options = false
+                            choosePhoto()
+                        }, leadingIcon = { PhotoIcon() })
+                        if (photoPath != null) DropdownMenuItem({ Text("Remove photo", color = Color(0xFFE5484D)) }, {
+                            options = false
+                            removePhoto()
+                        }, leadingIcon = { TrashIcon() })
+                    }
                 }
             }
-            Spacer(Modifier.width(18.dp))
-            Text(name, Modifier.weight(1f), color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.SemiBold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Box {
-                IconButton({ options = true }) { Text("⋮", color = Color(0xFFB8B5C4), fontSize = 24.sp) }
-                PopupMenu(options, { options = false }) {
-                    DropdownMenuItem({ Text("Edit name", color = Color.White) }, {
-                        options = false
-                        editing = name
-                    }, leadingIcon = { PencilIcon() })
-                    DropdownMenuItem({ Text("Change photo", color = Color.White) }, {
-                        options = false
-                        choosePhoto()
-                    }, leadingIcon = { PhotoIcon() })
-                    if (photoPath != null) DropdownMenuItem({ Text("Remove photo", color = Color(0xFFE5484D)) }, {
-                        options = false
-                        removePhoto()
-                    }, leadingIcon = { TrashIcon() })
+
+            Section("GENERAL")
+            Column(Modifier.fillMaxWidth().menuCard()) {
+                Entry("Home", { Picture(R.drawable.ic_home) }, onHome)
+                Line()
+                Entry("Downloads", { Picture(R.drawable.ic_download) }, onDownloads)
+                Line()
+                Entry("How to Download", { InfoIcon() }, onGuide)
+                Line()
+                Entry("Settings", { Picture(R.drawable.ic_settings) }, onSettings)
+            }
+
+            Section("MORE")
+            Column(Modifier.fillMaxWidth().menuCard()) {
+                Entry("About UNIVID", { InfoIcon() }) { about = true }
+                Line()
+                Entry("Share App", { Picture(R.drawable.ic_share) }) {
+                    shareApp()
                 }
             }
-        }
 
-        Section("GENERAL")
-        Column(Modifier.fillMaxWidth().menuCard()) {
-            Entry("Home", { Picture(R.drawable.ic_home) }, onHome)
-            Line()
-            Entry("Downloads", { Picture(R.drawable.ic_download) }, onDownloads)
-            Line()
-            Entry("How to Download", { InfoIcon() }, onGuide)
-            Line()
-            Entry("Settings", { Picture(R.drawable.ic_settings) }, onSettings)
+            Text(
+                "Version $version", Modifier.fillMaxWidth().padding(vertical = 28.dp),
+                color = Color.White, fontSize = 14.sp, textAlign = TextAlign.Center
+            )
         }
-
-        Section("MORE")
-        Column(Modifier.fillMaxWidth().menuCard()) {
-            Entry("About UNIVID", { InfoIcon() }) { about = true }
-            Line()
-            Entry("Share App", { Picture(R.drawable.ic_share) }) {
-                shareApp()
-            }
-        }
-
-        Text(
-            "Version $version", Modifier.fillMaxWidth().padding(vertical = 28.dp),
-            color = Color.White, fontSize = 14.sp, textAlign = TextAlign.Center
-        )
     }
 
     editing?.let { text ->

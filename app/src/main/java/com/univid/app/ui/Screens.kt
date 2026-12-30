@@ -106,35 +106,39 @@ fun HomeScreen(state: UiState, vm: HomeViewModel, onMenu: () -> Unit, onGuide: (
         Modifier.fillMaxSize()
             // Tapping an empty area leaves the link box
             .pointerInput(Unit) { detectTapGestures { focus.clearFocus() } }
-            .elasticScroll()
-            .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         TopBar("UNIVID", R.drawable.ic_menu, {
             focus.clearFocus()
             onMenu()
         })
-        LinkField(state.url, vm::onUrl, vm::reset)
-        PrimaryButton(if (state.loading) "Searching..." else "Search", vm::search)
-        Row(
-            Modifier.fillMaxWidth().height(108.dp).glassCard().clickable(onClick = onGuide).padding(30.dp, 0.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Column(
+            Modifier.weight(1f).elasticScroll().verticalScroll(rememberScrollState()).padding(top = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Column(Modifier.weight(1f)) {
-                Text("How to download ?", color = Color.White, fontSize = 20.sp)
-                Text("Read the quick guide", color = Color.White, fontSize = 18.sp)
+            LinkField(state.url, vm::onUrl, vm::reset)
+            PrimaryButton(if (state.loading) "Searching..." else "Search", vm::search)
+            Row(
+                Modifier.fillMaxWidth().height(108.dp).glassCard().clickable(onClick = onGuide).padding(30.dp, 0.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("How to download ?", color = Color.White, fontSize = 20.sp)
+                    Text("Read the quick guide", color = Color.White, fontSize = 18.sp)
+                }
+                Icon(painterResource(R.drawable.ic_arrow), null, Modifier.size(20.dp), tint = Color.White)
             }
-            Icon(painterResource(R.drawable.ic_arrow), null, Modifier.size(20.dp), tint = Color.White)
+            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                Tile("VIDEO", R.drawable.ic_video, state.mode == Mode.VIDEO) { vm.select(Mode.VIDEO) }
+                Tile("AUDIO", R.drawable.ic_audio, state.mode == Mode.AUDIO) { vm.select(Mode.AUDIO) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                Tile("Playlist to PDF", R.drawable.ic_playlist_pdf, state.mode == Mode.PLAYLIST) { vm.select(Mode.PLAYLIST) }
+                Tile("CAPTURE", R.drawable.ic_capture, state.mode == Mode.CAPTURE) { vm.select(Mode.CAPTURE) }
+            }
+            Spacer(Modifier.height(8.dp))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            Tile("VIDEO", R.drawable.ic_video, state.mode == Mode.VIDEO) { vm.select(Mode.VIDEO) }
-            Tile("AUDIO", R.drawable.ic_audio, state.mode == Mode.AUDIO) { vm.select(Mode.AUDIO) }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            Tile("Playlist to PDF", R.drawable.ic_playlist_pdf, state.mode == Mode.PLAYLIST) { vm.select(Mode.PLAYLIST) }
-            Tile("CAPTURE", R.drawable.ic_capture, state.mode == Mode.CAPTURE) { vm.select(Mode.CAPTURE) }
-        }
-        Spacer(Modifier.height(8.dp))
     }
 }
 
@@ -538,7 +542,7 @@ fun DownloadScreen(info: MediaInfo, state: UiState, vm: HomeViewModel) {
 
 // The status card from UNIVID 5
 @Composable
-private fun DownloadCard(status: DownloadStatus.Running, paused: Boolean, onPauseResume: () -> Unit, onCancel: () -> Unit) {
+internal fun DownloadCard(status: DownloadStatus.Running, paused: Boolean, onPauseResume: () -> Unit, onCancel: () -> Unit) {
     val percent = (status.progress * 100).toInt()
     // The bar glides to each new value instead of jumping
     val progress by animateFloatAsState(status.progress.coerceIn(0f, 1f), tween(400), label = "progress")
@@ -595,7 +599,7 @@ private fun DownloadCard(status: DownloadStatus.Running, paused: Boolean, onPaus
 
 // The dim button shown while a download is active
 @Composable
-private fun BusyButton(text: String) {
+internal fun BusyButton(text: String) {
     Box(Modifier.fillMaxWidth().height(55.dp).glassCard(), contentAlignment = Alignment.Center) {
         Text(text, color = Color.White, fontSize = 20.sp)
     }

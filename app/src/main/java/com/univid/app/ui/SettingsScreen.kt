@@ -133,10 +133,7 @@ fun SettingsScreen(busy: Boolean, onBack: () -> Unit) {
                     }
                 }
             }
-            Text(
-                "Version $version", Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                color = Color.White, fontSize = 14.sp, textAlign = TextAlign.Center
-            )
+            Spacer(Modifier.height(24.dp))
         }
     }
 
