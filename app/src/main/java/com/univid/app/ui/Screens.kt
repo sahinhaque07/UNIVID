@@ -244,53 +244,24 @@ private fun clock(total: Int) =
     if (total >= 3600) "%d:%02d:%02d".format(total / 3600, total / 60 % 60, total % 60)
     else "%02d:%02d".format(total / 60, total % 60)
 
+// A Start or End box. Tapping it opens the time popup
 @Composable
-private fun TimeWheels(
-    name: String, initial: Int, length: Int,
+private fun TimeBox(
+    name: String, value: Int, length: Int,
     enabled: Boolean, modifier: Modifier, onChange: (Int) -> Unit
 ) {
-    // The wheels stop at 0 and at the video's length (0 means unknown)
-    val max = if (length > 0) length else 86_399
-    val lastHour = max / 3600
-    val hours = rememberPagerState(initialPage = initial / 3600) { lastHour + 1 }
-    val minutes = rememberPagerState(initialPage = initial / 60 % 60) {
-        if (hours.currentPage >= lastHour) max / 60 % 60 + 1 else 60
-    }
-    val seconds = rememberPagerState(initialPage = initial % 60) {
-        if (hours.currentPage >= lastHour && minutes.currentPage >= max / 60 % 60) max % 60 + 1 else 60
-    }
-
-    val total = (hours.currentPage * 3600 + minutes.currentPage * 60 + seconds.currentPage).coerceAtMost(max)
-    LaunchedEffect(total) { onChange(total) }
-
-    Row(
-        modifier.height(46.dp).border(1.dp, Color.White, RoundedCornerShape(10.dp)),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
+    var open by remember { mutableStateOf(false) }
+    Box(
+        modifier.height(46.dp).clip(RoundedCornerShape(10.dp))
+            .border(1.dp, Color.White, RoundedCornerShape(10.dp))
+            .clickable(enabled = enabled) { open = true },
+        contentAlignment = Alignment.Center
     ) {
-        Text("$name - ", color = Color.White, fontSize = 16.sp)
-        if (lastHour > 0) {
-            Wheel(hours, enabled)
-            Text(":", color = Color.White, fontSize = 16.sp)
-        }
-        Wheel(minutes, enabled)
-        Text(":", color = Color.White, fontSize = 16.sp)
-        Wheel(seconds, enabled)
+        Text("$name - ${clock(value)}", color = Color.White, fontSize = 16.sp)
     }
-}
-
-// One number is visible at a time: swipe up or down on it to change it
-@Composable
-private fun Wheel(state: PagerState, enabled: Boolean) {
-    VerticalPager(
-        state = state,
-        userScrollEnabled = enabled,
-        modifier = Modifier.width(24.dp).height(44.dp),
-        flingBehavior = PagerDefaults.flingBehavior(state, pagerSnapDistance = PagerSnapDistance.atMost(30))
-    ) { page ->
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("%02d".format(page), color = Color.White, fontSize = 16.sp)
-        }
+    if (open) TimeDialog("Set $name Time", value, length, onDismiss = { open = false }) {
+        onChange(it)
+        open = false
     }
 }
 
@@ -506,10 +477,10 @@ fun DownloadScreen(info: MediaInfo, state: UiState, vm: HomeViewModel) {
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 key(info) {
-                    TimeWheels("Start", 0, info.seconds, useRange, Modifier.weight(1f)) {
+                    TimeBox("Start", toSeconds(start), info.seconds, useRange, Modifier.weight(1f)) {
                         start = if (it == 0) "" else clock(it)
                     }
-                    TimeWheels("End", info.seconds, info.seconds, useRange, Modifier.weight(1f)) {
+                    TimeBox("End", if (end.isEmpty()) info.seconds else toSeconds(end), info.seconds, useRange, Modifier.weight(1f)) {
                         // The untouched end means "up to the end of the video"
                         end = if (it == info.seconds) "" else clock(it)
                     }
